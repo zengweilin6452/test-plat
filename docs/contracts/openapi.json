@@ -866,6 +866,46 @@
         }
       }
     },
+    "/api/v1/debug-sessions/{session_id}/presence": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true
+          },
+          {
+            "in": "header",
+            "name": "X-TestDock-Client",
+            "required": false
+          }
+        ],
+        "request": {
+          "additionalProperties": true,
+          "title": "Body",
+          "type": "object"
+        },
+        "responses": {
+          "200": {
+            "additionalProperties": true,
+            "title": "Response Debug Client Presence Api V1 Debug Sessions  Session Id  Presence Post",
+            "type": "object"
+          },
+          "400": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          "409": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          "422": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          "500": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          }
+        }
+      }
+    },
     "/api/v1/debug-sessions/{session_id}/snapshots": {
       "post": {
         "parameters": [
@@ -1648,6 +1688,35 @@
         }
       }
     },
+    "/api/v1/runs/execute": {
+      "post": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-TestDock-Client",
+            "required": false
+          }
+        ],
+        "request": {
+          "$ref": "#/components/schemas/ExecuteRunIn"
+        },
+        "responses": {
+          "201": {},
+          "400": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          "409": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          "422": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          "500": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          }
+        }
+      }
+    },
     "/api/v1/runs/import": {
       "post": {
         "parameters": [
@@ -2285,6 +2354,11 @@
             "in": "query",
             "name": "project_id",
             "required": false
+          },
+          {
+            "in": "query",
+            "name": "saved_only",
+            "required": false
           }
         ],
         "request": null,
@@ -2431,6 +2505,40 @@
             "title": "Response Archive Task Api V1 Tasks  Task Id  Archive Post",
             "type": "object"
           },
+          "400": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          "409": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          "422": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          "500": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{task_id}/execute": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true
+          },
+          {
+            "in": "header",
+            "name": "X-TestDock-Client",
+            "required": false
+          }
+        ],
+        "request": {
+          "$ref": "#/components/schemas/SavedConfigurationExecuteIn"
+        },
+        "responses": {
+          "201": {},
           "400": {
             "$ref": "#/components/schemas/ErrorEnvelope"
           },
@@ -3405,6 +3513,114 @@
         "request_id"
       ],
       "title": "ErrorEnvelope",
+      "type": "object"
+    },
+    "ExecuteRunIn": {
+      "additionalProperties": false,
+      "description": "Submit a run and optionally keep its configuration for reuse.",
+      "properties": {
+        "application_id": {
+          "minLength": 1,
+          "title": "Application Id",
+          "type": "string"
+        },
+        "build_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Build Id"
+        },
+        "config": {
+          "additionalProperties": true,
+          "title": "Config",
+          "type": "object"
+        },
+        "environment_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Environment Id"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Name"
+        },
+        "platform": {
+          "enum": [
+            "android",
+            "ios",
+            "web"
+          ],
+          "title": "Platform",
+          "type": "string"
+        },
+        "project_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Project Id"
+        },
+        "request_key": {
+          "format": "uuid",
+          "title": "Request Key",
+          "type": "string"
+        },
+        "save_configuration": {
+          "default": false,
+          "title": "Save Configuration",
+          "type": "boolean"
+        },
+        "suite_version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Suite Version Id"
+        },
+        "test_type": {
+          "enum": [
+            "ui",
+            "performance"
+          ],
+          "title": "Test Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "test_type",
+        "platform",
+        "application_id",
+        "request_key"
+      ],
+      "title": "ExecuteRunIn",
       "type": "object"
     },
     "IdentityCheckIn": {
@@ -4424,6 +4640,34 @@
         "total"
       ],
       "title": "RunsOut",
+      "type": "object"
+    },
+    "SavedConfigurationExecuteIn": {
+      "additionalProperties": false,
+      "description": "Execute the latest saved configuration with optional device selection.",
+      "properties": {
+        "device": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Device"
+        },
+        "request_key": {
+          "format": "uuid",
+          "title": "Request Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_key"
+      ],
+      "title": "SavedConfigurationExecuteIn",
       "type": "object"
     },
     "SuiteCreateIn": {

@@ -146,6 +146,7 @@ export function fetchTasks(
   runState?: string,
   testTypeOverride?: string,
   projectId?: string | null,
+  savedOnly?: boolean,
 ) {
   return api.get<TasksResponse>('/tasks', {
     // 兼容旧签名：fetchTasks(testType, q)（工单 20 新增 run_state 过滤）
@@ -153,6 +154,7 @@ export function fetchTasks(
     q,
     run_state: runState,
     project_id: projectId || undefined,
+    saved_only: savedOnly,
   }, signal)
 }
 
@@ -189,6 +191,26 @@ export function patchTask(
 }
 
 /** POST /api/v1/runs —— 发起运行；重跑用 parent_run_id 关联原运行（工单 11） */
+export interface SubmittedRun {
+  id: string
+  display_id: string
+  state: string
+  duplicate?: boolean
+}
+
+export function executeRun(body: Omit<CreateTaskRequest, 'name' | 'test_type'> & {
+  name?: string
+  test_type: 'ui' | 'performance'
+  request_key: string
+  save_configuration: boolean
+}) {
+  return api.post<SubmittedRun>('/runs/execute', body)
+}
+
+export function executeTask(taskId: string, body: { request_key: string; device?: { resource_id: string } }) {
+  return api.post<SubmittedRun>('/tasks/' + encodeURIComponent(taskId) + '/execute', body)
+}
+
 export function createRun(body: {
   application_id: string
   task_id: string
@@ -196,8 +218,9 @@ export function createRun(body: {
   platform: string
   request_key: string
   parent_run_id?: string
+  device?: { resource_id: string }
 }) {
-  return api.post<{ id: string; display_id: string; state: string; duplicate?: boolean }>(
+  return api.post<SubmittedRun>(
     '/runs',
     body,
   )
@@ -235,9 +258,42 @@ import type {
   TemplatesResponse,
 } from './types'
 
-/** POST /api/v1/debug-sessions —— 创建调试会话（写操作，自动带 X-TestDock-Client: web） */
-export function createDebugSession(serial: string, purpose?: string) {
-  return api.post<CreateDebugSessionResponse>('/debug-sessions', { serial, purpose })
+// 同一浏览器的刷新和重复标签页共用调试身份。它不授予设备控制权。
+let debugBrowserId: string | undefined
+function browserDebugId() {
+  if (debugBrowserId) return debugBrowserId
+  const key = 'testdock.debug.browser'
+  debugBrowserId = crypto.randomUUID()
+  try {
+    const stored = localStorage.getItem(key)
+    if (stored) debugBrowserId = stored
+    else localStorage.setItem(key, debugBrowserId)
+  } catch {
+    // 存储被禁用时，仍可在当前页面内保持身份。
+  }
+  return debugBrowserId
+}
+
+/** POST /api/v1/debug-sessions —— 建立或恢复当前浏览器的调试会话 */
+export function createDebugSession(
+  resourceId: string,
+  projectId: string,
+  serial: string,
+  purpose?: string,
+) {
+  return api.post<CreateDebugSessionResponse>('/debug-sessions', {
+    resource_id: resourceId,
+    project_id: projectId,
+    serial,
+    purpose,
+    browser_id: browserDebugId(),
+  })
+}
+
+export function keepDebugSessionOpen(id: string | number) {
+  return api.post<{ ok: boolean }>('/debug-sessions/' + encodeURIComponent(String(id)) + '/presence', {
+    browser_id: browserDebugId(),
+  })
 }
 
 /** GET /api/v1/debug-sessions/{id} —— 含 base_url 与 ws_path */

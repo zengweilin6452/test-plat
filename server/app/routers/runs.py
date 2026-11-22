@@ -44,7 +44,8 @@ from ..errors import (
     state_conflict,
     validation_error,
 )
-from ..schemas import RunsOut
+from ..schemas import ExecuteRunIn, RunsOut, SavedConfigurationExecuteIn
+from ..services import tasks as task_service
 from ..services.run_import import (
     collect_import_files as _collect_import_files,
 )
@@ -71,7 +72,7 @@ _RUNS_SQL = """
            n.platform, n.started_at, n.ended_at, n.created_at,
            n.application_id, a.name AS application_name,
            n.revision_id, tr.task_id, tr.test_type,
-           t.name AS task_name,
+           COALESCE(n.config_snapshot->>'display_name', t.name) AS task_name,
            n.resource_id, er.resource_key AS resource_name
       FROM test_runs n
       JOIN applications a ON a.id = n.application_id
@@ -517,22 +518,31 @@ async def _insert_run(session: AsyncSession, body: Mapping, *, internal: bool = 
     )
 
     parent_run_id = body.get("parent_run_id")
+    parent_device = None
     if parent_run_id:
         if not _is_uuid(parent_run_id):
             raise validation_error(["parent_run_id 必须是 uuid"])
         parent = (
             await session.execute(
                 text(
-                    "SELECT id FROM test_runs "
+                    "SELECT revision_id, resource_id, config_snapshot FROM test_runs "
                     "WHERE id::text = :id AND project_id = :pid AND application_id = :aid"
                 ),
                 {"id": str(parent_run_id), "pid": project_id, "aid": application_id},
             )
-        ).first()
+        ).mappings().first()
         if parent is None:
             # 重跑只能引用同一应用下的运行；跨应用/跨项目一律按不存在处理
             raise not_found("run", str(parent_run_id))
         parent_run_id = str(parent_run_id)
+        if str(parent["revision_id"]) == str(revision_id):
+            parent_snapshot = parent["config_snapshot"] or {}
+            original_resource = parent["resource_id"] or parent_snapshot.get("requested_resource_id")
+            if original_resource:
+                parent_device = {
+                    **(parent_snapshot.get("device") or {}),
+                    "resource_id": str(original_resource),
+                }
 
     revision = (
         await session.execute(
@@ -552,7 +562,7 @@ async def _insert_run(session: AsyncSession, body: Mapping, *, internal: bool = 
     )
     # device 是显式选择（§6.2 允许），不属于"改写固定输入"；其余执行输入一律
     # 取自修订，请求体里出现就会被 _FIXED_INPUT_FIELDS 拒绝。
-    device = body.get("device") if "device" in body else revision_config.get("device")
+    device = body.get("device") if "device" in body else parent_device or revision_config.get("device")
     device = device or {}
     if not isinstance(device, Mapping):
         raise validation_error(["device 必须是对象"])
@@ -596,6 +606,7 @@ async def _insert_run(session: AsyncSession, body: Mapping, *, internal: bool = 
 
     snapshot = {
         **revision_config,
+        **({"device": dict(device)} if device else {}),
         "request_key": request_key,
         "gate_policy": {
             "id": str(policy_snapshot["id"]),
@@ -715,7 +726,8 @@ async def _run_view(session: AsyncSession, run_id: str) -> dict:
                 "       r.started_at, r.ended_at, r.created_at, r.config_snapshot,"
                 "       r.cancel_requested_at, r.cancel_requested_by,"
                 "       a.name AS application_name, tr.task_id, tr.test_type,"
-                "       t.name AS task_name, er.resource_key AS resource_name"
+                "       COALESCE(r.config_snapshot->>'display_name', t.name) AS task_name,"
+                "       er.resource_key AS resource_name"
                 "  FROM test_runs r"
                 "  JOIN applications a ON a.id = r.application_id"
                 "  LEFT JOIN task_revisions tr ON tr.id = r.revision_id"
@@ -804,7 +816,102 @@ async def create_run(
     session: AsyncSession = Depends(get_session),
 ):
     """创建 run（queued）。重复 request_key 返回 200 + 既有 run（api-design.md §1.3）。"""
-    created = await _insert_run(session, body)
+    return await _submission_response(session, await _insert_run(session, body))
+
+
+@router.post("/runs/execute", status_code=201)
+async def execute_run(
+    body: ExecuteRunIn,
+    _client: str = Depends(require_client_header),
+    session: AsyncSession = Depends(get_session),
+) -> JSONResponse:
+    """Validate and submit in one transaction, including the run's input records."""
+    if body.platform != "android":
+        raise validation_error(["当前只支持 Android 真机执行"])
+    device = body.config.get("device")
+    if not isinstance(device, dict) or not device.get("resource_id"):
+        raise validation_error(["请选择执行设备"])
+    if body.save_configuration and not (body.name or "").strip():
+        raise validation_error(["请输入常用配置名称"])
+
+    request_key = str(body.request_key)
+    payload = body.model_dump(exclude={"save_configuration", "request_key"})
+    actor = "web-client" if body.save_configuration else task_service.ONE_OFF_ACTOR
+    label = (body.name or "").strip() or "单次执行"
+    if body.save_configuration and body.name:
+        payload["name"] = label
+    else:
+        payload["name"] = f"{label[:26]} {body.request_key.hex}"
+        payload["config"]["display_name"] = label
+    await identity_mod.assert_scope_active(
+        session, project_id=body.project_id, application_id=body.application_id
+    )
+    task, _ = await task_service.create_task(
+        session, payload=payload, created_by=actor, request_key="execute:" + request_key
+    )
+    if task["readiness"] != "validated":
+        task = await task_service.validate_task(session, task_id=task["id"], created_by=actor)
+    created = await _insert_run(session, {
+        "application_id": body.application_id,
+        "platform": body.platform,
+        "task_id": task["id"],
+        "revision_id": task["revision"]["id"],
+        "request_key": "execute:" + request_key,
+        "device": device,
+    })
+    return await _submission_response(session, created)
+
+
+@router.post("/tasks/{task_id}/execute", status_code=201)
+async def execute_saved_configuration(
+    task_id: str,
+    body: SavedConfigurationExecuteIn,
+    _client: str = Depends(require_client_header),
+    session: AsyncSession = Depends(get_session),
+) -> JSONResponse:
+    """Validate and submit a saved configuration in the request transaction."""
+    task = await task_service.get_task(session, task_id)
+    application_id = task["application"]["id"]
+    await identity_mod.assert_scope_active(
+        session, project_id=task["project_id"], application_id=application_id
+    )
+    request_key = f"saved:{task['id']}:{body.request_key}"
+    # Reuse the existing transaction lock so a double click cannot validate twice.
+    await task_service._lock_request_key(session, task["project_id"], request_key)
+    existing = (
+        await session.execute(
+            text("SELECT id, revision_id FROM test_runs WHERE project_id = :pid AND request_key = :rk"),
+            {"pid": task["project_id"], "rk": request_key},
+        )
+    ).mappings().first()
+    if existing is not None:
+        return await _submission_response(session, {
+            "id": str(existing["id"]), "revision_id": str(existing["revision_id"]),
+            "task_id": task["id"], "created": False,
+        })
+    # Refresh after the lock: a preceding request may have validated this task.
+    task = await task_service.get_task(session, task_id)
+    if task["lifecycle"] == "archived":
+        raise conflict("task_archived", "配置已归档，不能执行", {"task_id": task["id"]})
+    if task["platform"] != "android":
+        raise validation_error(["当前只支持 Android 真机执行"])
+    device = body.device if body.device is not None else (task["revision"] or {}).get("config", {}).get("device")
+    if not isinstance(device, dict) or not device.get("resource_id"):
+        raise validation_error(["请选择执行设备"])
+    if task["readiness"] != "validated":
+        task = await task_service.validate_task(session, task_id=task_id, created_by="web-client")
+    created = await _insert_run(session, {
+        "application_id": application_id,
+        "platform": task["platform"],
+        "task_id": task["id"],
+        "revision_id": task["revision"]["id"],
+        "request_key": request_key,
+        "device": device,
+    })
+    return await _submission_response(session, created)
+
+
+async def _submission_response(session: AsyncSession, created: dict) -> JSONResponse:
     run_id = str(created["id"])
     view = await _run_view(session, run_id)
     if not created["created"]:

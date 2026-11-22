@@ -31,6 +31,8 @@ from ..domain import task as task_domain
 from ..errors import conflict, not_found, stale_version, validation_error
 from ..schemas import TaskRevisionListOut, TaskRevisionRecord
 
+ONE_OFF_ACTOR = "web-one-off"
+
 #: 任务详情/列表共用投影：任务 + 应用（拿平台）
 _SELECT_TASK = """
     SELECT t.id, t.project_id, t.application_id, t.name, t.lifecycle, t.lock_version,

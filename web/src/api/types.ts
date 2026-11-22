@@ -19,6 +19,47 @@ export interface DebugSessionRecord {
   closed_at?: string | null
   /** 终态时后端从审计回填的关闭原因（client_closed / runner_exit / local_lease_busy…） */
   close_reason?: string | null
+  /**
+   * 平台进程是否已登记该会话的 viewer 端口。active 但没有端口说明采集服务
+   * 没恢复（API 重启 / runner 已退出），此时重连媒体通道无效。
+   */
+  viewer_ready?: boolean
+  /** 同浏览器重新打开调试页时后端返回的是原会话（没有新建 session/lease） */
+  recovered?: boolean
+}
+
+/**
+ * 409 device_busy 的 details.holder：占用类型、操作者与可行动作。
+ * 由后端按已有租约/会话/检查数据投影，不含 fencing token 或浏览器 uuid。
+ */
+export interface DebugHolder {
+  kind?: 'run' | 'check' | 'debug' | 'local_process' | 'unknown'
+  run_id?: string | null
+  debug_session_id?: string | null
+  check_id?: string | null
+  check_kind?: string | null
+  check_state?: string | null
+  debug_state?: string | null
+  holder_id?: string | null
+  owner?: string | null
+  is_current_browser?: boolean
+  display_id?: string | null
+  started_at?: string | null
+  expires_at?: string | null
+  session_expires_at?: string | null
+  lease_remaining_seconds?: number | null
+  stale?: boolean
+  /** 仅「可证明已失效的调试会话」为 true；运行/检查租约永远 false */
+  reclaimable?: boolean
+  next_action?:
+    | 'retry_reconnect'
+    | 'resume_session'
+    | 'wait_for_release'
+    | 'wait_for_run'
+    | 'wait_for_check'
+    | 'wait_for_cleanup'
+    | string
+  holder_pid?: number | null
 }
 
 /** POST /api/v1/debug-sessions/{id}/control —— 控制权状态（token 永不下发） */
@@ -32,6 +73,9 @@ export interface DebugControlState {
 export interface CreateDebugSessionResponse {
   id: string | number
   state?: DebugSessionState
+  /** 同浏览器重开时后端复用了原会话（200，而不是新建 201） */
+  recovered?: boolean
+  viewer_ready?: boolean
 }
 
 /** POST /api/v1/debug-sessions/{id}/locators/validate 的返回匹配项（vendor 给的是矩形） */

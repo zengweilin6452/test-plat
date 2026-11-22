@@ -19,13 +19,13 @@ import { ContextBar, PrimaryAction, Toolbar } from '../components/PageBits'
 import { Empty } from '../components/Empty'
 import { Notice } from '../components/Notice'
 import { Table, type Column } from '../components/Table'
-import { RunDrawer } from '../components/RunDrawer'
 import { TaskDrawer } from '../components/TaskDrawer'
 import { TaskWizard } from '../components/TaskWizard'
 import { useToast } from '../components/Toast'
 import { moduleName, TARGET_CATALOG } from '../constants'
 import { displayStatus, displayTaskStatus } from '../lib/display'
 import { fmtDateTime } from '../lib/fmt'
+import { runLocation } from '../lib/navigation'
 import { useTargetScope } from '../store/scope'
 import type { CreateTaskResponse, Platform, TaskRecord } from '../types'
 
@@ -50,14 +50,13 @@ export function TasksPage() {
     const search = params.toString()
     navigate({ pathname: location.pathname, search: search ? '?' + search : '', hash: location.hash })
   }
-  const [activeRunId, setActiveRunId] = useState<string | null>(null)
   const [wizardOpen, setWizardOpen] = useState(false)
   const [activeTask, setActiveTask] = useState<TaskRecord | null>(null)
   const queryClient = useQueryClient()
   const toast = useToast()
 
   const tasksQuery = useQuery({
-    queryKey: ['tasks', keyword, testType, runState, ctx.projectId],
+    queryKey: ['tasks', 'saved', keyword, testType, runState, ctx.projectId],
     queryFn: ({ signal }) =>
       fetchTasks(
         undefined,
@@ -66,6 +65,7 @@ export function TasksPage() {
         runState || undefined,
         testType || undefined,
         ctx.projectId,
+        true,
       ),
     retry: false,
   })
@@ -91,10 +91,10 @@ export function TasksPage() {
   const columns: Column<TaskRecord>[] = [
     {
       key: 'name',
-      header: '任务名称 / 编号',
+      header: '配置名称 / 编号',
       render: (task) => (
         <>
-          <span className="task-name">{task.name}</span>
+          <LinkButton className="task-name" onClick={() => setActiveTask(task)}>{task.name}</LinkButton>
           <div className="task-sub">
             {task.display_id} · 修订 {task.revision_count} 版
           </div>
@@ -147,7 +147,7 @@ export function TasksPage() {
       header: '操作',
       align: 'right',
       render: (task) => (
-        <LinkButton onClick={() => task.run ? setActiveRunId(task.run.id) : setActiveTask(task)}>
+        <LinkButton onClick={() => task.run ? navigate(runLocation(location.search, task.run.id)) : setActiveTask(task)}>
           {task.run ? '查看执行' : '查看配置'}
           <span aria-hidden="true">›</span>
         </LinkButton>
@@ -158,9 +158,9 @@ export function TasksPage() {
   return (
     <>
       <PageHeading
-        title="任务中心"
-        description="统一管理测试任务的创建、执行流程和结果证据。"
-        actions={<PrimaryAction label="新建任务" icon="plus" onClick={() => setWizardOpen(true)} />}
+        title="常用配置"
+        description="复用已保存的测试配置。"
+        actions={<PrimaryAction label="新建配置草稿" icon="plus" onClick={() => setWizardOpen(true)} />}
       />
       <ContextBar
         scope={targetScope}
@@ -178,7 +178,7 @@ export function TasksPage() {
 
       <Panel>
         <PanelHead
-          title="任务列表"
+          title="配置列表"
           hint="每行展示最新修订与最近一次运行；点击任务查看配置，查看执行打开运行详情"
         />
         <div style={{ padding: '0 var(--space-9)' }}>
@@ -216,8 +216,8 @@ export function TasksPage() {
         ) : rows.length === 0 && !error ? (
           <Empty
             icon="tasks"
-            title="还没有测试任务"
-            description="点击新建任务，选择固定测试输入后启动运行。"
+            title="还没有常用配置"
+            description="运行测试时可选择保存配置，也可在这里新建草稿。"
           />
         ) : (
           <Table
@@ -241,7 +241,6 @@ export function TasksPage() {
         onCreated={handleCreated}
         initialPlatform={targetScope === 'all' ? 'android' : (targetScope as Platform)}
       />
-      <RunDrawer key={activeRunId} open={Boolean(activeRunId)} runId={activeRunId} onClose={() => setActiveRunId(null)} />
       <TaskDrawer open={Boolean(activeTask)} task={activeTask} onClose={() => setActiveTask(null)} />
     </>
   )

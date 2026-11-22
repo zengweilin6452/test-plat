@@ -3,9 +3,9 @@
 设计要点
 --------
 1. **租约互斥不靠约定**：创建会话 = 领取 DB 租约（resource_leases.debug_session_id
-   通道，复用 run 租约的 FOR UPDATE SKIP LOCKED 判定）。设备已被 run 或其他调试
-   会话占用时，部分唯一索引 leases_one_live_resource 让并发领取必然失败，
-   这里把它翻译成 409 并带占用者 display_id（即 execution_resources.resource_key）。
+   通道）。同一物理设备可能在多个项目各有 execution_resources 行；run/debug/check
+   三类租约统一按 resource_key 获取事务级 advisory lock，并检查所有项目的活动租约。
+   调试创建额外锁住同 serial 的资源行；leases_one_live_resource 仍作为单 resource_id 的最终约束。
 
 2. **runner 回报 viewer 端口**：spawn 出去的是 `python -m testdock_runner debug`，
    它在子进程里启动 vendor viewer（uvicorn，127.0.0.1 随机空闲口），然后调
@@ -65,15 +65,18 @@ from ..errors import (
     validation_error,
 )
 from ..runner import spawn as spawn_mod
+from ..services.debug_session import (
+    BROWSER_ACTOR_PREFIX,
+    CLIENT_IDLE_SECONDS,
+    CROP_VERIFICATION_TTL_SECONDS,
+    reconcile_debug_sessions,
+    register_viewer_port,
+)
 
 # P2-03：业务服务在 services/debug_session.py；这里再导出进程内状态与业务函数，
 # 供历史用例（debug._CONTROL_TOKENS 等）与 internal 协议面按原路径访问。
 from ..services.debug_session import (  # noqa: F401 - 兼容再导出见 __all__
     CONTROL_TOKENS as _CONTROL_TOKENS,
-)
-from ..services.debug_session import (
-    CROP_VERIFICATION_TTL_SECONDS,
-    register_viewer_port,
 )
 from ..services.debug_session import (
     CROP_VERIFICATIONS as _CROP_VERIFICATIONS,
@@ -103,10 +106,16 @@ from ..services.debug_session import (
     find_runner_pid_by_run_id as _find_runner_pid_by_run_id,
 )
 from ..services.debug_session import (
+    holder_public_view as _holder_public_view,
+)
+from ..services.debug_session import (
     issue_crop_verification as _issue_crop_verification,
 )
 from ..services.debug_session import (
     last_close_reason as _last_close_reason,
+)
+from ..services.debug_session import (
+    reclaim_stale_local_holder as _reclaim_stale_local_holder,
 )
 from ..services.debug_session import (
     release_control as _release_control,
@@ -192,11 +201,14 @@ def _view(row: dict[str, Any], *, viewer_port: int | None = None) -> dict[str, A
         "project_id": str(row["project_id"]),
         "resource_id": str(row["resource_id"]),
         "serial": row["resource_key"],
-        "actor_ref": row["actor_ref"],
+        "actor_ref": "web-client" if row["actor_ref"].startswith(BROWSER_ACTOR_PREFIX) else row["actor_ref"],
         "state": row["state"],
         "expires_at": _iso(row["expires_at"]),
         "closed_at": _iso(row["closed_at"]),
         "created_at": _iso(row["created_at"]),
+        # 前端据此区分「会话在、媒体通道没连上」与「会话在、但采集服务没起来」：
+        # 后者重连媒体通道无效，必须走服务端恢复/重建。
+        "viewer_ready": viewer_port is not None,
     }
     if viewer_port is not None:
         data["base_url"] = f"http://127.0.0.1:{viewer_port}"
@@ -421,8 +433,32 @@ async def debug_input_key(
     return response
 
 
+def _browser_actor(body: dict) -> str | None:
+    browser_id = body.get("browser_id")
+    if browser_id is None:
+        return None
+    try:
+        return BROWSER_ACTOR_PREFIX + str(uuid_mod.UUID(str(browser_id)))
+    except ValueError:
+        raise bad_request("浏览器调试标识无效") from None
+
+
+def _busy_message(serial: str, holder: dict[str, Any]) -> str:
+    kind = holder.get("kind")
+    if kind == "run":
+        return f"设备 {serial} 正在执行测试运行，暂不可调试"
+    if kind == "check":
+        return f"设备 {serial} 正在执行设备检查，暂不可调试"
+    if kind == "debug":
+        return f"设备 {serial} 正被另一个调试会话占用"
+    if kind == "local_process":
+        return f"设备 {serial} 仍被一个未退出的采集进程占用"
+    return f"设备 {serial} 已被占用"
+
+
 @router.post("/debug-sessions", status_code=201)
 async def create_debug_session(
+    response: Response,
     body: dict = Body(default_factory=dict),
     _client: str = Depends(require_client_header),
     session: AsyncSession = Depends(get_session),
@@ -430,29 +466,97 @@ async def create_debug_session(
     """创建调试会话：校验设备 -> 领租约 -> 建会话行 -> spawn runner（viewer）。"""
     serial = str(body.get("serial") or "").strip()
     purpose = str(body.get("purpose") or "").strip()
+    resource_id_raw = str(body.get("resource_id") or "").strip()
+    project_id_raw = str(body.get("project_id") or "").strip()
     if not serial:
         raise bad_request("serial 不能为空")
-    actor = str(body.get("actor_ref") or "web-client")
+    if not resource_id_raw or not project_id_raw:
+        raise bad_request("resource_id 和 project_id 不能为空")
+    try:
+        resource_id = str(uuid_mod.UUID(resource_id_raw))
+        project_id = str(uuid_mod.UUID(project_id_raw))
+    except (ValueError, TypeError, AttributeError):
+        raise bad_request("resource_id 或 project_id 格式无效") from None
+    browser_actor = _browser_actor(body)
+    actor = browser_actor or str(body.get("actor_ref") or "web-client")
+    if browser_actor is None and actor.startswith(BROWSER_ACTOR_PREFIX):
+        raise bad_request("浏览器调试标识无效")
 
-    # 设备必须存在（serial 即 execution_resources.resource_key）
-    resource = (
+    await reconcile_debug_sessions(serial=serial)
+
+    # 同一物理设备可能在多个项目各有一条资源记录。先按 serial 锁住全部副本，
+    # 保留跨项目互斥；实际会话只绑定前端明确选中的 resource_id/project_id。
+    resources = (
         await session.execute(
             text(
                 """
                 SELECT er.id, er.project_id, er.status, er.resource_key
                   FROM execution_resources er
                  WHERE er.resource_key = :serial
-                 -- 同一台真机可能登记在多个项目：优先绑定在线的那条，其次取最新
-                 ORDER BY (er.status = 'ready') DESC, er.created_at DESC
-                 LIMIT 1
+                 ORDER BY er.id
+                 FOR UPDATE OF er
                 """
             ),
             {"serial": serial},
         )
-    ).mappings().first()
-    if resource is None:
+    ).mappings().all()
+    if not resources:
         raise not_found("device", serial)
-    resource = dict(resource)
+    resource = next(
+        (
+            row for row in resources
+            if str(row["id"]) == resource_id and str(row["project_id"]) == project_id
+        ),
+        None,
+    )
+    if resource is None:
+        raise conflict(
+            "resource_selection_mismatch",
+            "所选设备资源与当前项目或设备序列号不匹配，请刷新设备列表后重试",
+            {"serial": serial, "resource_id": resource_id, "project_id": project_id},
+        )
+    holder = await _busy_holder(session, serial)
+    if holder is not None:
+        sid = holder["debug_session_id"]
+        same_browser = bool(
+            sid is not None and browser_actor is not None
+            and holder["actor_ref"] == browser_actor
+        )
+        same_resource = bool(
+            same_browser
+            and str(holder["resource_id"]) == resource_id
+            and str(holder["project_id"]) == project_id
+        )
+        if same_browser and not same_resource:
+            raise conflict(
+                "debug_session_resource_mismatch",
+                "当前浏览器已有调试会话绑定到该设备的另一条项目资源记录，请先结束原会话再切换项目",
+                {"serial": serial, "selected_resource_id": resource_id},
+            )
+        if (
+            same_resource
+            and holder["debug_state"] in ("active", "opening")
+            and not holder["stale"]
+        ):
+            # 同一浏览器的刷新/重开标签页：回到原会话，不重复建 session/lease。
+            row = await _session_row(session, str(sid))
+            port = _READY_PORTS.get(str(sid)) if row["state"] == "active" else None
+            view = _view(row, viewer_port=port)
+            view["recovered"] = True
+            response.status_code = 200
+            return view
+
+        public_holder = _holder_public_view(holder, browser_actor=browser_actor)
+        public_holder["display_id"] = serial
+        raise conflict(
+            "device_busy",
+            _busy_message(serial, public_holder),
+            {
+                "serial": serial,
+                "holder": public_holder,
+                "holder_display_id": serial,
+            },
+        )
     if resource["status"] != "ready":
         raise conflict(
             "device_not_ready",
@@ -466,7 +570,10 @@ async def create_debug_session(
 
     # 先插会话行（opening；FK 要求它先存在），再在同一事务里领租约
     session_id = str(uuid_mod.uuid4())
-    expires_at = datetime.now(UTC) + timedelta(seconds=DEFAULT_SESSION_SECONDS)
+    created_at = datetime.now(UTC)
+    expires_at = created_at + timedelta(
+        seconds=CLIENT_IDLE_SECONDS if browser_actor else DEFAULT_SESSION_SECONDS
+    )
     await session.execute(
         text(
             """
@@ -494,14 +601,43 @@ async def create_debug_session(
         holder_id=actor,
     )
     if lease is None:
-        holder = await _busy_holder(session, str(resource["id"]))
+        raced = await _busy_holder(session, serial)
+        public_holder = (
+            _holder_public_view(raced, browser_actor=browser_actor)
+            if raced is not None
+            else {"kind": "unknown", "owner": "其他操作者", "reclaimable": False,
+                  "next_action": "retry_reconnect"}
+        )
+        public_holder["display_id"] = serial
         raise conflict(
             "device_busy",
-            f"设备 {serial} 已被占用",
-            {
+            _busy_message(serial, public_holder),
+            {"serial": serial, "holder": public_holder, "holder_display_id": serial},
+        )
+
+    # 本机锁残留：只清理「可明确归属该设备且已没有活动租约」的 runner。
+    # DB 租约已经拿到，说明调度层面设备空闲；此时仍被本机锁挡住，只可能是
+    # 旧 runner 残留或 pid 复用。无法证明失效时不杀进程，直接拒绝并解释。
+    local_cleanup = await _reclaim_stale_local_holder(session, serial=serial)
+    if local_cleanup is not None and not local_cleanup.get("reclaimed"):
+        public_holder = dict(local_cleanup["holder"])
+        public_holder["display_id"] = serial
+        raise conflict(
+            "device_busy",
+            _busy_message(serial, public_holder),
+            {"serial": serial, "holder": public_holder, "holder_display_id": serial},
+        )
+    if local_cleanup is not None:
+        await _audit(
+            session,
+            project_id=str(resource["project_id"]),
+            action="debug_stale_process_reclaimed",
+            entity_id=session_id,
+            changes={
                 "serial": serial,
-                "holder": holder or {},
-                "holder_display_id": (holder or {}).get("display_id") or serial,
+                "pid": local_cleanup.get("pid"),
+                "run_id": local_cleanup.get("run_id"),
+                "reason": local_cleanup.get("reason"),
             },
         )
 
@@ -544,19 +680,43 @@ async def create_debug_session(
         "state": "opening",
         "expires_at": expires_at,
         "closed_at": None,
-        "created_at": expires_at,
+        "created_at": created_at,
     }
     return _view(view_row)
 
 
 @router.get("/debug-sessions/{session_id}")
 async def get_debug_session(session_id: str, session: AsyncSession = Depends(get_session)) -> dict:
+    await reconcile_debug_sessions(session_id=session_id)
     row = await _session_row(session, session_id)
     viewer_port = _READY_PORTS.get(str(row["id"])) if row["state"] == "active" else None
     view = _view(row, viewer_port=viewer_port)
     if row["state"] in ("closed", "lost"):
         view["close_reason"] = await _last_close_reason(session, str(row["id"]))
     return view
+
+
+@router.post("/debug-sessions/{session_id}/presence")
+async def debug_client_presence(
+    session_id: str, body: dict = Body(default_factory=dict),
+    _client: str = Depends(require_client_header),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """刷新浏览器空闲期限。runner 租约只由内部心跳续期。"""
+    actor = _browser_actor(body)
+    updated = await session.execute(text(
+        """
+        UPDATE debug_sessions ds
+           SET expires_at = now() + make_interval(secs => :seconds)
+         WHERE ds.id = CAST(:sid AS uuid) AND ds.actor_ref = :actor
+           AND ds.state IN ('opening', 'active') AND ds.expires_at > now()
+           AND EXISTS (
+             SELECT 1 FROM resource_leases rl WHERE rl.debug_session_id = ds.id
+               AND rl.released_at IS NULL AND rl.expires_at > now()
+           )
+        """
+    ), {"sid": session_id, "actor": actor, "seconds": CLIENT_IDLE_SECONDS})
+    return {"ok": updated.rowcount == 1}
 
 
 @router.delete("/debug-sessions/{session_id}")
@@ -567,11 +727,8 @@ async def delete_debug_session(
 ) -> dict:
     """关闭调试会话（幂等）。runner 还活着就先杀掉它。"""
     row = await _session_row(session, session_id)
-    if row["state"] not in ("closed", "lost"):
-        with contextlib.suppress(Exception):
-            await asyncio.to_thread(_terminate_runner_blocking, str(row["id"]))
     await session.rollback()
-    result = await _close_session(str(row["id"]), reason="client_closed")
+    result = await _close_session(str(row["id"]), reason="client_closed", stop_runner=True)
     if result is None:
         raise not_found("debug_session", str(session_id))
     return result

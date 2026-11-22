@@ -10,7 +10,7 @@
  * 「同步设备池」触发 POST /resources/sync（device-registration.md §4.1），按节点汇总结果。
  */
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { describeError } from '../api/client'
 import { fetchProjects, fetchResources, syncResources } from '../api/endpoints'
@@ -46,6 +46,7 @@ export function DevicesPage() {
   const projectId = ctx.projectId
   const setProjectId = ctx.setProject
   const navigate = useNavigate()
+  const { search } = useLocation()
   const setPending = useDebugHandoff((state) => state.setPending)
 
   const projectsQuery = useQuery({
@@ -82,15 +83,14 @@ export function DevicesPage() {
   const stateCount = (state: DeviceState) => rows.filter((item) => deviceState(item) === state).length
 
   function openDebug(row: ResourceRecord) {
-    // 原型：打开调试 = go('ui') + uiTab='inspect'；调试工作区在 UI 自动化页内
     setPending(toWorkspaceTarget(row))
-    navigate('/ui')
+    navigate({ pathname: '/debug', search })
   }
 
   return (
     <>
       <PageHeading
-        title="执行资源"
+        title="设备与调试"
         description="设备与浏览器资源池：可用状态、占用情况与授权"
         actions={
           <PrimaryAction

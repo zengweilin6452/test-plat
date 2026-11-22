@@ -9,9 +9,9 @@
  */
 import { Fragment, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { describeError } from '../api/client'
-import { createRun, fetchRunArtifacts, fetchRunReport } from '../api/endpoints'
+import { fetchRunArtifacts, fetchRunReport } from '../api/endpoints'
 import type { RunArtifact, RunReport } from '../api/types'
 import { StatusBadge } from './Badge'
 import { Button, LinkButton } from './Button'
@@ -19,7 +19,8 @@ import { Drawer } from './Dialog'
 import { Empty } from './Empty'
 import { Notice } from './Notice'
 import { ReportViewer } from './ReportViewer'
-import { useToast } from './Toast'
+import { RerunButton } from './RerunButton'
+import { contextSearch } from '../lib/navigation'
 import { DASH, fmtDateTime, fmtDuration, fmtNumber } from '../lib/fmt'
 import { displayStatus } from '../lib/display'
 import type { RunRecord, RunState } from '../types'
@@ -310,8 +311,8 @@ interface ReportDrawerProps {
 
 export function ReportDrawer({ open, run, onClose }: ReportDrawerProps) {
   const runId = run?.id ?? ''
-  const toast = useToast()
   const navigate = useNavigate()
+  const { search } = useLocation()
   // 在线查看：iframe 直接渲染报告本体（vendor HTML 或平台渲染页）
   const [viewing, setViewing] = useState(false)
   // 抽屉关闭时把查看器一起收掉，避免它残留在顶层
@@ -338,32 +339,6 @@ export function ReportDrawer({ open, run, onClose }: ReportDrawerProps) {
   const junit = junitCounts(report)
   const collectWindow = collectWindowRows(report)
   const artifacts = artifactsQuery.data?.items ?? []
-
-  // 重跑：POST /runs 引用原输入（同修订/同应用/同任务），parent_run_id 指回原运行；
-  // 原记录不改写，历史报告不受影响（AC-REP-04、spec §9.3 重跑语义）。
-  const [rerunning, setRerunning] = useState(false)
-  async function rerun() {
-    if (!run || !report?.revision) return
-    setRerunning(true)
-    try {
-      const created = await createRun({
-        application_id: run.application.id,
-        task_id: run.task_id ?? '',
-        revision_id: report.revision.id,
-        platform: run.platform,
-        request_key: crypto.randomUUID(),
-        parent_run_id: run.id,
-      })
-      toast.show('重跑已创建：' + created.display_id + '，可在运行页跟踪', 'success')
-      onClose()
-      navigate('/ui')
-    } catch (error) {
-      const e = describeError(error)
-      toast.show('重跑失败（' + e.code + '）：' + e.message, 'error')
-    } finally {
-      setRerunning(false)
-    }
-  }
 
   return (
     <Drawer
@@ -427,13 +402,11 @@ export function ReportDrawer({ open, run, onClose }: ReportDrawerProps) {
                   <dd>{fmtDateTime(report.evaluatedAt ?? run.ended_at)}</dd>
                 </dl>
                 <div className="toolbar">
-                  <Button disabled={rerunning || !report?.revision} onClick={rerun}>
-                    重跑（引用原输入）
-                  </Button>
+                  {report.revision ? <RerunButton run={run} revisionId={report.revision.id} onClose={onClose} /> : null}
                   <Button disabled={!report?.view_url} onClick={() => setViewing(true)}>
                     在线查看报告
                   </Button>
-                  <LinkButton onClick={() => navigate('/perf')}>性能分析 ›</LinkButton>
+                  {run.test_type !== 'ui' ? <LinkButton onClick={() => navigate({ pathname: '/perf', search: contextSearch(search).toString() })}>性能分析 ›</LinkButton> : null}
                   <a className="link-btn" href={`/api/v1/runs/${run.id}/report/export`} download>
                     导出 JSON
                   </a>

@@ -153,7 +153,10 @@ POST /runs → queued → dispatching（同上租约）
 流 3：设备调试会话
 
 ```
-POST /debug-sessions {serial, purpose} → 获取租约（run_id NULL、debug_session_id 非空）
+POST /debug-sessions {resource_id, project_id, serial, purpose} → 精确绑定当前项目选中的资源并获取租约（run_id NULL、debug_session_id 非空）
+  创建前按 serial 锁定同物理设备的全部项目资源行，并检查跨项目活动租约；禁止按 serial 自动挑选其他项目资源
+  run/debug/check 三类租约共用 serial 级事务 advisory lock，避免不同项目的重复 resource_id 并发占用同一真机
+  浏览器每 15s POST /debug-sessions/{id}/presence {browser_id}，只续客户端 120s 空闲期限；Runner 租约由内部心跳独立续期
  → spawn runner: python -m testdock_runner debug --serial … --port 0
      runner 启动 vendor start_debug_viewer()（127.0.0.1:随机）→ 回传 base_url
  → debug_sessions.state=active, base_url 入库

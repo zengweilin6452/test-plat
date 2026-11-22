@@ -198,11 +198,22 @@ class ControlClient:
 class DebugControlClient(ControlClient):
     """调试会话有自己的租约和状态，不能使用 test_runs 协议。"""
 
+    viewer_port: int | None = None
+
     def _url(self, suffix: str) -> str:
         return "%s/internal/debug-sessions/%s/%s" % (self.base_url, self.run_id, suffix.lstrip("/"))
 
     def ready(self, *, port: int, fencing_token: int) -> dict[str, Any]:
+        self.viewer_port = port
         return self._request("POST", "ready", {"port": port, "fencing_token": fencing_token})
+
+    def heartbeat(
+        self, *, pid: int, progress: int, stage: int, fencing_token: int
+    ) -> dict[str, Any]:
+        return self._request("POST", "heartbeat", {
+            "pid": pid, "progress": progress, "stage": stage,
+            "fencing_token": fencing_token, "viewer_port": self.viewer_port,
+        })
 
     def close(self, *, reason: str, fencing_token: int) -> dict[str, Any]:
         return self._request("POST", "close", {"reason": reason, "fencing_token": fencing_token})

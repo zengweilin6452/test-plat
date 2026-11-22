@@ -11,6 +11,10 @@ import type { SnapshotTreeNode } from '../../api/types'
 import type { ResourceRecord } from '../../types'
 
 export interface DebugTarget {
+  /** 当前项目中的执行资源主键；创建会话时必须精确绑定 */
+  resourceId: string
+  /** 资源所属项目主键 */
+  projectId: string
   /** 执行资源 serial（adb serial 或浏览器标识） */
   serial: string
   /** 资源名，仅展示用 */
@@ -50,6 +54,8 @@ export function toWorkspaceTarget(device: ResourceRecord): DebugTarget {
       : '调试会话占用中'
     : null
   return {
+    resourceId: device.id,
+    projectId: device.project_id,
     serial: device.resource_key ?? '',
     label: device.name,
     leaseHint: hint,

@@ -10,6 +10,7 @@ import { Button } from './Button'
 import { Notice } from './Notice'
 import { StatusBadge } from './Badge'
 import { Progress } from './Progress'
+import { RerunButton } from './RerunButton'
 
 export interface RunDetail extends RunRecord {
   revision_id: string | null
@@ -43,7 +44,12 @@ export async function fetchRunTracking(runId: string, previous?: RunTracking, si
   return { run, events: [...events.values()].sort((a, b) => a.sequence - b.sequence) }
 }
 
-export function RunDrawer({ open, runId, onClose }: { open: boolean; runId: string | null; onClose: () => void }) {
+export function RunDrawer({ open, runId, onClose, onReport }: {
+  open: boolean
+  runId: string | null
+  onClose: () => void
+  onReport?: (run: RunRecord) => void
+}) {
   const client = useQueryClient()
   const key = ['run-tracking', runId]
   const tracking = useQuery({
@@ -80,6 +86,7 @@ export function RunDrawer({ open, runId, onClose }: { open: boolean; runId: stri
   const error = tracking.isError ? describeError(tracking.error) : null
   return <Drawer open={open && Boolean(runId)} onClose={onClose} title={run ? '运行详情 · ' + run.display_id : '运行详情'}
     footer={<><Button onClick={() => { void tracking.refetch(); void artifacts.refetch() }}>刷新</Button><Button onClick={onClose}>关闭</Button>
+      {run && isRunTerminal(run.state) && onReport ? <Button kind="primary" onClick={() => onReport(run)}>查看结果与报告</Button> : null}
       {run && !isRunTerminal(run.state) ? <Button disabled={cancel.isPending || run.cancel_requested} onClick={() => cancel.mutate()}>{run.cancel_requested ? '已请求取消，等待停止' : cancel.isPending ? '正在请求取消…' : '取消运行'}</Button> : null}</>}>
     {error ? <Notice tone="red" title={'运行读取失败（' + error.code + '）'}>{error.message}。已取得的数据保留，可刷新重试。</Notice> : null}
     {tracking.isLoading ? <p role="status">正在加载运行…</p> : null}
@@ -89,6 +96,9 @@ export function RunDrawer({ open, runId, onClose }: { open: boolean; runId: stri
         <Progress value={run.progress} />
         <dl className="summary-dl"><dt>进度</dt><dd>{run.progress === null ? DASH : run.progress + '%'}</dd><dt>执行资源</dt><dd>{run.resource ?? '未分配'}</dd><dt>创建时间</dt><dd>{fmtDateTime(run.created_at)}</dd><dt>开始时间</dt><dd>{fmtDateTime(run.started_at)}</dd><dt>结束时间</dt><dd>{fmtDateTime(run.ended_at)}</dd><dt>固定修订</dt><dd>{run.revision_id ?? DASH}</dd><dt>原因</dt><dd>{run.reason_code ?? run.not_tested_reason ?? DASH}</dd></dl>
         {run.cancel_requested ? <p role="status">已受理取消请求，最终状态以执行停止后的结果为准。</p> : null}
+        {isRunTerminal(run.state) && run.revision_id ? (
+          <RerunButton run={run} revisionId={run.revision_id} onClose={onClose} />
+        ) : null}
       </section>
       <section className="drawer-section"><h3>执行组件</h3>{run.components.length ? run.components.map(component => <p key={component.kind}>{component.kind} · <StatusBadge status={displayStatus(component.state, component.outcome)} /></p>) : <p className="muted">暂无组件</p>}</section>
       <section className="drawer-section"><h3>执行时间线</h3>{tracking.data!.events.length ? <ol>{tracking.data!.events.map(event => <li key={event.sequence}><strong>#{event.sequence} {event.event_type}</strong> · {fmtDateTime(event.occurred_at)}<pre className="code-block">{JSON.stringify(event.payload, null, 2)}</pre></li>)}</ol> : <p className="muted">暂无执行事件</p>}</section>

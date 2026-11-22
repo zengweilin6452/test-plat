@@ -375,7 +375,7 @@ export function AppsPage() {
                   <Notice tone="red" title="存在进行中的活动，归档将被服务端拒绝">
                     请先等待运行结束或关闭调试会话，不会自动取消活动。
                     <ul>
-                      {previewQuery.data.blockers.active_runs.map((run) => <li key={run.id}><Link className="link-btn" to={`/reports?run=${run.id}`}>查看运行 {run.id}（{run.state}）</Link></li>)}
+                      {previewQuery.data.blockers.active_runs.map((run) => <li key={run.id}><Link className="link-btn" to={`/execution?run=${run.id}`}>查看运行 {run.id}（{run.state}）</Link></li>)}
                       {previewQuery.data.blockers.open_debug_sessions.map((s) => <li key={s.id}>调试会话 {s.id}（{s.state}）占用设备 {s.resource_id}</li>)}
                     </ul>
                   </Notice>

@@ -176,6 +176,9 @@ async def reconcile_once(*, stale_seconds: int | None = None) -> ReconcileReport
         except Exception:  # noqa: BLE001
             logger.exception("取消排队中的 run %s 失败", rid)
 
+    from ..services.debug_session import reconcile_debug_sessions
+
+    await reconcile_debug_sessions()
     return ReconcileReport(
         expired_runs=expired, released_leases=released, cancelled_runs=cancelled
     )

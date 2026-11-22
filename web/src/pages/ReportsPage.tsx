@@ -16,7 +16,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { describeError } from '../api/client'
+import { api, describeError } from '../api/client'
 import { fetchRuns } from '../api/endpoints'
 import { useEffectiveContext } from '../store/effectiveContext'
 import { StatusBadge } from '../components/Badge'
@@ -30,6 +30,7 @@ import { ReportViewer } from '../components/ReportViewer'
 import { TARGET_CATALOG, isPerformanceType } from '../constants'
 import { displayStatus } from '../lib/display'
 import { fmtDateTime } from '../lib/fmt'
+import { contextSearch, runLocation } from '../lib/navigation'
 import { pagePhase, type PagePhase } from '../lib/pageState'
 import { useTargetScope } from '../store/scope'
 import type { RunOutcome, RunRecord } from '../types'
@@ -114,32 +115,27 @@ export function ReportsPage() {
   const nextCursor = runsQuery.data?.next_cursor ?? null
   const pageNo = pages.length + 1
 
-  // 深链 #/reports?run=<id>（归档阻塞提示等入口）：定位并打开该运行的报告。
-  // 第一页找不到时按编号走服务端 q 过滤再试一次；仍找不到如实提示，不静默。
   const location = useLocation()
   const navigate = useNavigate()
   const deepLinkRunId = new URLSearchParams(location.search).get('run')
-  const [deepLinkMiss, setDeepLinkMiss] = useState(false)
+  const linkedRun = useQuery({
+    queryKey: ['run-detail', deepLinkRunId],
+    queryFn: ({ signal }) => api.get<RunRecord>('/runs/' + encodeURIComponent(deepLinkRunId!), undefined, signal),
+    enabled: Boolean(deepLinkRunId),
+    retry: false,
+  })
   useEffect(() => {
-    if (!deepLinkRunId || runsQuery.isLoading) return
-    const found = completed.find((run) => run.id === deepLinkRunId)
-    if (found) {
-      setActiveRun(found)
-      navigate('/reports', { replace: true })
+    const run = linkedRun.data
+    if (!deepLinkRunId || !run) return
+    if (run.state !== 'completed') {
+      navigate(runLocation(location.search, run.id), { replace: true })
       return
     }
-    if (!keyword && completed.length > 0 && !filtered) {
-      setKeyword(deepLinkRunId)
-      return
-    }
-    if (keyword && !runsQuery.isFetching) setDeepLinkMiss(true)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deepLinkRunId, runsQuery.isLoading, runsQuery.isFetching, keyword, filtered, completed, navigate])
-  useEffect(() => {
-    // 清空搜索或重新输入时清除「未找到」提示
-    if (!deepLinkRunId) setDeepLinkMiss(false)
-  }, [deepLinkRunId, keyword])
-
+    setActiveRun(run)
+    const params = new URLSearchParams(location.search)
+    params.delete('run')
+    navigate({ search: params.toString() }, { replace: true })
+  }, [deepLinkRunId, linkedRun.data, location.search, navigate])
 
   return (
     <>
@@ -184,10 +180,10 @@ export function ReportsPage() {
           </Notice>
         </div>
       ) : null}
-      {deepLinkMiss && !error ? (
+      {linkedRun.isError ? (
         <div className="mb">
-          <Notice tone="amber" title="没有定位到该运行的完成报告">
-            链接里的运行（{deepLinkRunId}）当前不在已完成清单中；它可能尚未完成或已不可用，可从任务中心查看运行状态。
+          <Notice tone="red" title="无法读取链接中的运行">
+            {describeError(linkedRun.error).message}
           </Notice>
         </div>
       ) : null}
@@ -215,8 +211,8 @@ export function ReportsPage() {
                 清除搜索与筛选
               </button>
             ) : (
-              <Link className="btn" to="/tasks">
-                前往任务中心
+              <Link className="btn" to={{ pathname: '/execution', search: contextSearch(location.search).toString() }}>
+                查看运行历史
               </Link>
             )
           }

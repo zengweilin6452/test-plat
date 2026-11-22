@@ -4,7 +4,9 @@
 --------------------------
 vendor 的 DeviceLease 只是**单机**互斥（Windows 上是每进程字节区锁，同一进程
 重入甚至不会失败），它挡不住多 worker、多节点、容器重启后残留的 holder 文件。
-所以"谁能用这台设备"的权威判定必须落在 Postgres 行锁上：
+所以"谁能用这台设备"的权威判定必须落在 Postgres 事务锁上：
+同一物理设备可能按项目登记出多条 resource_id，run/debug/check 领取时还会按
+resource_key 获取事务级 advisory lock，并在锁内检查跨项目活动租约。
 
     BEGIN;
       SELECT id FROM execution_resources
@@ -57,8 +59,12 @@ _PICK_SQL = text(
      WHERE er.project_id = :project_id
        AND er.status = 'ready'
        AND (CAST(:platform AS text) IS NULL OR er.platform = :platform)
-       AND er.id NOT IN (
-             SELECT rl.resource_id FROM resource_leases rl WHERE rl.released_at IS NULL
+       AND NOT EXISTS (
+             SELECT 1
+               FROM resource_leases rl
+               JOIN execution_resources leased_er ON leased_er.id = rl.resource_id
+              WHERE leased_er.resource_key = er.resource_key
+                AND rl.released_at IS NULL
            )
        AND (CAST(:resource_id AS uuid) IS NULL OR er.id = CAST(:resource_id AS uuid))
      ORDER BY er.id
@@ -118,6 +124,38 @@ class Lease:
         }
 
 
+async def _lock_physical_serial_if_free(
+    session: AsyncSession, serial: str
+) -> bool:
+    """按物理 serial 串行化所有项目的租约领取，防止重复资源行绕过互斥。
+
+    execution_resources 按项目登记，同一真机可有多条 resource_id。事务级 advisory
+    lock 以 serial 为键；拿锁后重新查询所有项目的未释放租约。所有 run/debug/check
+    入口共用此函数，因此并发领取也不会各自锁住不同项目的资源行而同时成功。
+    """
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:serial, 0))"),
+        {"serial": serial},
+    )
+    occupied = (
+        await session.execute(
+            text(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                      FROM resource_leases rl
+                      JOIN execution_resources er ON er.id = rl.resource_id
+                     WHERE er.resource_key = :serial
+                       AND rl.released_at IS NULL
+                )
+                """
+            ),
+            {"serial": serial},
+        )
+    ).scalar_one()
+    return not bool(occupied)
+
+
 async def acquire_lease(
     session: AsyncSession,
     *,
@@ -144,6 +182,9 @@ async def acquire_lease(
         )
     ).mappings().first()
     if picked is None:
+        return None
+
+    if not await _lock_physical_serial_if_free(session, str(picked["resource_key"])):
         return None
 
     rid = str(picked["id"])
@@ -363,6 +404,7 @@ async def live_lease_for_debug(
                 """
                 SELECT rl.id, rl.project_id, rl.resource_id, rl.debug_session_id,
                        rl.fencing_token, rl.holder_id, rl.expires_at, rl.released_at,
+                       rl.expires_at <= now() AS expired,
                        er.resource_key
                   FROM resource_leases rl
                   JOIN execution_resources er ON er.id = rl.resource_id
@@ -398,6 +440,9 @@ async def acquire_lease_for_debug(
         )
     ).mappings().first()
     if picked is None:
+        return None
+
+    if not await _lock_physical_serial_if_free(session, str(picked["resource_key"])):
         return None
 
     rid = str(picked["id"])
@@ -555,6 +600,9 @@ async def acquire_lease_for_check(
         )
     ).mappings().first()
     if picked is None:
+        return None
+
+    if not await _lock_physical_serial_if_free(session, str(picked["resource_key"])):
         return None
 
     rid = str(picked["id"])

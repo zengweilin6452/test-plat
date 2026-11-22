@@ -21,12 +21,11 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from tests._p3_common import CLIENT_HEADERS, TEST_DB, reset_db_engine, requires_db
-from tests._p3_common import control_token as control_token  # noqa: PLW0127 - 夹具复用
-from tests._p3_common import sync_engine as sync_engine  # noqa: PLW0127 - 夹具复用
+from tests._p3_common import CLIENT_HEADERS, TEST_DB, requires_db
 from tests._p3_common import api_client as api_client  # noqa: PLW0127 - 夹具复用
-from tests._p3_common import p3_project as p3_project  # noqa: PLW0127 - 夹具复用
+from tests._p3_common import control_token as control_token  # noqa: PLW0127 - 夹具复用
 from tests._p3_common import make_run as make_run  # noqa: PLW0127 - 夹具复用
+from tests._p3_common import p3_project as p3_project  # noqa: PLW0127 - 夹具复用
 from tests._p3_common import sync_engine as sync_engine  # noqa: PLW0127 - 夹具复用
 
 pytestmark = [requires_db, pytest.mark.skipif(not TEST_DB, reason="需要测试库")]
@@ -87,10 +86,23 @@ def fake_runner_env():
         os.environ["TESTDOCK_FAKE_RUNNER"] = old
 
 
-def _create_session(client: TestClient, serial: str) -> tuple[int, dict]:
+def _create_session(
+    client: TestClient, resource: dict | str, project_id: str
+) -> tuple[int, dict]:
+    if isinstance(resource, dict):
+        serial = resource["serial"]
+        resource_id = resource["id"]
+    else:
+        serial = resource
+        resource_id = str(uuid.uuid4())
     response = client.post(
         "/api/v1/debug-sessions",
-        json={"serial": serial, "purpose": "pytest"},
+        json={
+            "resource_id": resource_id,
+            "project_id": project_id,
+            "serial": serial,
+            "purpose": "pytest",
+        },
         headers=CLIENT_HEADERS,
     )
     return response.status_code, _json(response)
@@ -135,7 +147,9 @@ def _active_lease(sync_engine, resource_id: str) -> dict | None:
 # --------------------------------------------------------------------------- #
 @requires_db
 def test_create_unknown_serial_404(api_client, p3_project):
-    status, body = _create_session(api_client, "NO-SUCH-SERIAL-0000")
+    status, body = _create_session(
+        api_client, "NO-SUCH-SERIAL-0000", p3_project["project_id"]
+    )
     assert status == 404
     assert body["code"] == "not_found"
 
@@ -145,7 +159,7 @@ def test_create_offline_device_conflict(api_client, p3_project, sync_engine):
     resource = p3_project["resources"][0]
     _set_resource_status(sync_engine, resource["id"], "offline")
     try:
-        status, body = _create_session(api_client, resource["serial"])
+        status, body = _create_session(api_client, resource, p3_project["project_id"])
         assert status == 409
         assert body["code"] == "device_not_ready"
     finally:
@@ -201,7 +215,7 @@ def test_create_busy_device_conflict_carries_holder(api_client, p3_project, fake
 
     asyncio.run(_insert())
     try:
-        status, body = _create_session(api_client, resource["serial"])
+        status, body = _create_session(api_client, resource, p3_project["project_id"])
         assert status == 409, body
         assert body["code"] == "device_busy"
         holder = body["details"].get("holder") or {}
@@ -235,7 +249,7 @@ def test_fake_runner_lifecycle(api_client, p3_project, fake_runner_env, control_
     url, _token = control_stub
     monkeypatch.setenv("TESTDOCK_CONTROL_URL", url)
     resource = p3_project["resources"][0]
-    status, body = _create_session(api_client, resource["serial"])
+    status, body = _create_session(api_client, resource, p3_project["project_id"])
     assert status == 201, body
     session_id = body["id"]
     try:
@@ -305,11 +319,11 @@ def test_create_after_close_reacquires(api_client, p3_project, fake_runner_env, 
     url, _token = control_stub
     monkeypatch.setenv("TESTDOCK_CONTROL_URL", url)
     resource = p3_project["resources"][1]
-    status, body = _create_session(api_client, resource["serial"])
+    status, body = _create_session(api_client, resource, p3_project["project_id"])
     assert status == 201
     session_id = body["id"]
     api_client.delete(f"/api/v1/debug-sessions/{session_id}", headers=CLIENT_HEADERS)
-    status2, body2 = _create_session(api_client, resource["serial"])
+    status2, body2 = _create_session(api_client, resource, p3_project["project_id"])
     assert status2 == 201, body2
     api_client.delete(f"/api/v1/debug-sessions/{body2['id']}", headers=CLIENT_HEADERS)
 
@@ -334,7 +348,7 @@ def test_ws_opening_session_4403(api_client, p3_project, fake_runner_env, contro
     from sqlalchemy import text
 
     resource = p3_project["resources"][0]
-    status, body = _create_session(api_client, resource["serial"])
+    status, body = _create_session(api_client, resource, p3_project["project_id"])
     assert status == 201
     session_id = body["id"]
     try:
@@ -400,9 +414,8 @@ def test_image_validate_forwards_to_vendor_template_endpoint(api_client, monkeyp
     源仓库，所以平台侧改走 vendor 自己的 /templates/validate；这条测试钉住转发路径，
     防止有人"顺手"改回通用定位端点。
     """
-    from fastapi.responses import JSONResponse
-
     from app.routers import debug as debug_mod
+    from fastapi.responses import JSONResponse
 
     captured: dict = {}
 

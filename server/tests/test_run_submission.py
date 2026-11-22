@@ -77,6 +77,129 @@ def _row(engine, run_id):
         ).mappings().one())
 
 
+def _execute_body(project, **overrides):
+    body = {
+        "project_id": project["project_id"],
+        "application_id": project["application_id"],
+        "platform": "android",
+        "test_type": "ui",
+        "build_id": project["build_id"],
+        "suite_version_id": project["suite_version_id"],
+        "request_key": str(uuid.uuid4()),
+        "config": {"device": {"resource_id": project["resource_id"]}},
+    }
+    body.update(overrides)
+    return body
+
+
+def test_direct_execute_is_idempotent_and_one_off_is_hidden(client, project, sync_engine):
+    body = _execute_body(project, name="Smoke suite")
+    first = client.post("/api/v1/runs/execute", json=body, headers=CLIENT_HEADERS)
+    assert first.status_code == 201, first.text
+    second = client.post("/api/v1/runs/execute", json=body, headers=CLIENT_HEADERS)
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == first.json()["id"]
+    run = _row(sync_engine, first.json()["id"])
+    assert str(run["revision_id"]) == first.json()["revision_id"]
+    assert run["config_snapshot"]["device"] == body["config"]["device"]
+    detail = client.get(f"/api/v1/runs/{first.json()['id']}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["name"] == "Smoke suite"
+    assert detail.json()["state"] == "queued"
+    report = client.get(f"/api/v1/runs/{first.json()['id']}/report")
+    assert report.status_code == 200, report.text
+    assert report.json()["revision"]["id"] == first.json()["revision_id"]
+    artifacts = client.get(f"/api/v1/runs/{first.json()['id']}/artifacts")
+    assert artifacts.status_code == 200, artifacts.text
+    saved = client.get("/api/v1/tasks", params={"project_id": project["project_id"], "saved_only": True})
+    assert saved.status_code == 200, saved.text
+    assert first.json()["task_id"] not in {task["id"] for task in saved.json()["items"]}
+
+
+@pytest.mark.parametrize("failure", ["missing_build", "offline_device"])
+def test_direct_execute_failure_leaves_no_configuration_or_run(client, project, sync_engine, failure):
+    body = _execute_body(project)
+    if failure == "missing_build":
+        body["build_id"] = None
+    else:
+        with sync_engine.begin() as conn:
+            conn.execute(text("UPDATE execution_resources SET status = 'offline' WHERE id = :id"),
+                         {"id": project["resource_id"]})
+    with sync_engine.connect() as conn:
+        before = conn.execute(text("SELECT count(*) FROM test_tasks WHERE project_id = :pid"),
+                              {"pid": project["project_id"]}).scalar_one()
+    response = client.post("/api/v1/runs/execute", json=body, headers=CLIENT_HEADERS)
+    assert response.status_code == (422 if failure == "missing_build" else 424), response.text
+    assert response.json()["code"] == ("task_not_ready" if failure == "missing_build" else "device_not_ready")
+    with sync_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM test_tasks WHERE project_id = :pid"),
+                            {"pid": project["project_id"]}).scalar_one() == before
+        assert conn.execute(text("SELECT count(*) FROM test_runs WHERE project_id = :pid"),
+                            {"pid": project["project_id"]}).scalar_one() == 0
+
+
+def test_named_direct_execute_remains_saved(client, project):
+    body = _execute_body(project, name="Reusable execution", save_configuration=True)
+    response = client.post("/api/v1/runs/execute", json=body, headers=CLIENT_HEADERS)
+    assert response.status_code == 201, response.text
+    saved = client.get("/api/v1/tasks", params={"project_id": project["project_id"], "saved_only": True})
+    assert response.json()["task_id"] in {task["id"] for task in saved.json()["items"]}
+
+
+def test_direct_performance_execute_uses_published_scenario(client, project, sync_engine):
+    suite = client.post("/api/v1/suites", json={
+        "application_id": project["application_id"],
+        "name": "Performance smoke",
+        "test_type": "performance",
+    }, headers=CLIENT_HEADERS)
+    assert suite.status_code == 201, suite.text
+    scenario = {"duration_s": 60, "items": ["CPU", "Memory"]}
+    version = client.post(f"/api/v1/suites/{suite.json()['id']}/versions",
+                          json={"scenario": scenario}, headers=CLIENT_HEADERS)
+    assert version.status_code == 201, version.text
+    response = client.post("/api/v1/runs/execute", json=_execute_body(
+        project, test_type="performance", suite_version_id=version.json()["id"],
+    ), headers=CLIENT_HEADERS)
+    assert response.status_code == 201, response.text
+    snapshot = _row(sync_engine, response.json()["id"])["config_snapshot"]
+    assert snapshot["module"] == "perf"
+    assert snapshot["perf"] == scenario
+    assert snapshot["perf_source"] == "suite_manifest"
+
+
+def test_saved_draft_executes_without_manual_validation_and_freezes_device(client, project, sync_engine):
+    body = _execute_body(project, name="Existing saved draft")
+    body.pop("request_key")
+    created = client.post("/api/v1/tasks", json=body, headers=CLIENT_HEADERS)
+    assert created.status_code == 201, created.text
+    task_id = created.json()["id"]
+    other_device = project["resources"][1]["id"]
+    execution = {"request_key": str(uuid.uuid4()), "device": {"resource_id": other_device}}
+    response = client.post(f"/api/v1/tasks/{task_id}/execute", json=execution, headers=CLIENT_HEADERS)
+    assert response.status_code == 201, response.text
+    replay = client.post(f"/api/v1/tasks/{task_id}/execute", json=execution, headers=CLIENT_HEADERS)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["id"] == response.json()["id"]
+    assert response.json()["revision_id"] != created.json()["revision"]["id"]
+    snapshot = _row(sync_engine, response.json()["id"])["config_snapshot"]
+    assert snapshot["requested_resource_id"] == other_device
+    assert snapshot["device"]["resource_id"] == other_device
+    saved = client.get(f"/api/v1/tasks/{task_id}").json()
+    assert saved["revision"]["config"]["device"] == body["config"]["device"]
+    rerun = client.post("/api/v1/runs", json={
+        "request_key": str(uuid.uuid4()),
+        "application_id": project["application_id"],
+        "platform": "android",
+        "task_id": task_id,
+        "revision_id": response.json()["revision_id"],
+        "parent_run_id": response.json()["id"],
+    }, headers=CLIENT_HEADERS)
+    assert rerun.status_code == 201, rerun.text
+    rerun_row = _row(sync_engine, rerun.json()["id"])
+    assert str(rerun_row["parent_run_id"]) == response.json()["id"]
+    assert rerun_row["config_snapshot"]["requested_resource_id"] == other_device
+
+
 def test_create_run_generates_id_event_and_returns_same_run_on_retry(client, project, sync_engine):
     body = _body(project)
     first = client.post("/api/v1/runs", json=body, headers=CLIENT_HEADERS)
