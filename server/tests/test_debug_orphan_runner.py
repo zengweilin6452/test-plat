@@ -21,11 +21,15 @@ def test_terminate_falls_back_to_command_line_scan(monkeypatch):
 
     spawn._PROCESSES.pop("orphan-run", None)
     seen: list[list[str]] = []
-    monkeypatch.setattr(
-        debug_session_mod,
-        "find_runner_pid_by_run_id",
-        lambda run_id: 4242 if run_id == "orphan-run" else None,
-    )
+    scans = 0
+
+    def _scan(run_id: str) -> int | None:
+        nonlocal scans
+        scans += 1
+        # 第一次找到孤儿；taskkill 后第二次确认它已退出。
+        return 4242 if run_id == "orphan-run" and scans == 1 else None
+
+    monkeypatch.setattr(debug_session_mod, "find_runner_pid_by_run_id", _scan)
     monkeypatch.setattr(debug_mod.subprocess, "run", lambda args, **kwargs: seen.append(list(args)))
 
     debug_mod._terminate_runner_blocking("orphan-run")
@@ -38,8 +42,14 @@ def test_terminate_uses_process_table_when_present(monkeypatch):
     """进程表里有活进程就不扫描：表内 pid 是最直接的证据。"""
     from app.runner import spawn
 
+    class FakeChild:
+        def wait(self, timeout: float = 10) -> int:
+            return 0
+
     class FakeProc:
         pid = 111
+        returncode = None
+        process = FakeChild()
 
     spawn._PROCESSES["live-run"] = FakeProc()  # type: ignore[assignment]
     seen: list[list[str]] = []

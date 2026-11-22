@@ -55,7 +55,7 @@ web/
 | --- | --- | --- |
 | 工作台 `overview` | 4 `StatCard` + 2 模块入口卡 + `TaskTable`(6) + `AlertList` + 前 3 `DeviceCard` | `GET /overview?platform=` |
 | 项目与应用 `apps` | 3 `TargetCard` + 应用表 + `ScopeHint` | `GET /projects`、`GET /applications?platform=` |
-| UI 自动化 `ui` | `Tabs(suites|inspector|templates)` | 套件：`GET /suites`、`GET /suites/{id}/versions`、`POST /tasks`；调试：`POST /debug-sessions`、`WS /ws/debug/{id}`、`POST /locators/validate`、`POST /debug-sessions/{id}/snapshots`；模板：`GET/POST/PUT /templates` |
+| UI 自动化 `ui` | `Tabs(suites|inspector|templates)` | 套件：`GET /suites`、`GET /suites/{id}/versions`、`POST /tasks`；调试：`POST /debug-sessions {resource_id, project_id, serial}`（精确绑定当前项目资源，物理 serial 跨项目互斥）、`POST /debug-sessions/{id}/presence`（浏览器空闲心跳）、`WS /ws/debug/{id}`、`POST /locators/validate`、`POST /debug-sessions/{id}/snapshots`；模板：`GET/POST/PUT /templates` |
 | 性能测试 `perf` | `RunPicker` + `MetricCard`×4 + `TrendChart` + `ContextList` + `GateChecks` + 基线下拉 | `GET /analyses?run_id=`、`GET /baselines`、`POST /runs/{id}/gate-evaluations`、`GET /runs/{id}/report/export` |
 | 基线门禁 / 阈值表单 | `BaselineCard` + `RulesForm` | `GET /baselines`、`GET/PUT /gate-policies/{id}` |
 | 执行资源 `devices` | `DeviceFilter` + `DeviceCard`×n + 页脚统计 | `GET /resources`、`POST /resources/sync`、`POST /resources/{id}/readiness` |

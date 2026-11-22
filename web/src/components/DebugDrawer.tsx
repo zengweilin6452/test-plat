@@ -28,8 +28,7 @@
  *    框选区域直接在预览画面上拖拽得到（设备像素坐标 = 快照像素坐标）。
  * 硬约束：
  *  - 会话创建失败 / 端点不可用只显示 Notice + 错误码，不伪造画面；
- *  - 关闭面板先 DELETE /debug-sessions/{id} 再清 WS；
- *  - WS 断开（非主动关闭）提示「会话已结束」。
+ *  - 主动离开时关闭会话。刷新或媒体断开时留出恢复窗口。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -46,12 +45,13 @@ import {
   fetchSnapshotTree,
   fetchTemplates,
   heartbeatDebugControl,
+  keepDebugSessionOpen,
   sendDebugKey,
   setDebugControl,
   validateLocator,
   validateTemplate,
 } from '../api/endpoints'
-import type { LocatorMatch, SnapshotTreeNode, TemplateRecord } from '../api/types'
+import type { DebugHolder, LocatorMatch, SnapshotTreeNode, TemplateRecord } from '../api/types'
 import type { ResourceRecord } from '../types'
 import { Badge } from './Badge'
 import { Button } from './Button'
@@ -118,6 +118,85 @@ export { toWorkspaceTarget } from './debug/debugModel'
 export { treeNavAction } from './debug/debugModel'
 export { visibleTreeRows } from './debug/debugModel'
 
+
+/** 409 device_busy 的 details.holder；后端只给已有数据投影，前端不猜。 */
+function holderFromDetails(details: unknown): DebugHolder | null {
+  if (!details || typeof details !== 'object') return null
+  const holder = (details as { holder?: unknown }).holder
+  return holder && typeof holder === 'object' ? (holder as DebugHolder) : null
+}
+
+function shortHolderId(value?: string | null): string {
+  return value ? String(value).slice(0, 8) : ''
+}
+
+function formatHolderMoment(value?: string | null): string | null {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toLocaleString('zh-CN', { hour12: false })
+}
+
+/** 占用原因 → 明确说明「为什么不能调试、下一步会发生什么」。 */
+function busyHolderText(holder: DebugHolder | null): string {
+  if (!holder) return '设备当前被占用，暂时无法建立调试会话。'
+  if (holder.kind === 'run') {
+    if (holder.stale) {
+      return '上一个测试运行已失去心跳，服务端正在回收租约；稍候会自动重试连接。'
+    }
+    return (
+      '设备正在执行测试运行' +
+      (holder.run_id ? '（' + shortHolderId(holder.run_id) + '）' : '') +
+      '，运行结束或取消后会自动释放。'
+    )
+  }
+  if (holder.kind === 'check') {
+    if (holder.stale) {
+      return '上一个设备检查已失去心跳，服务端正在回收租约；稍候会自动重试连接。'
+    }
+    const name = holder.check_kind === 'identity' ? '身份检查' : '设备就绪检查'
+    return '设备正在执行' + name + '，检查完成后会自动释放。'
+  }
+  if (holder.kind === 'local_process') {
+    return (
+      '设备仍有一个本机 runner 进程' +
+      (holder.holder_pid ? '（PID ' + holder.holder_pid + '）' : '') +
+      '；当前无法证明它属于已失效的调试会话，因此不会强制终止，以免中断其他任务。'
+    )
+  }
+  if (holder.kind === 'debug') {
+    if (holder.reclaimable) {
+      return '检测到上一次调试会话已失效，服务端正在安全回收；稍候会自动重试连接。'
+    }
+    if (holder.is_current_browser) {
+      return '本浏览器已有调试会话仍在使用设备，正在尝试恢复原会话。'
+    }
+    return (
+      '设备正被另一个调试会话使用' +
+      (holder.owner ? '（' + holder.owner + '）' : '') +
+      '；关闭该会话或等待其结束后再连接。'
+    )
+  }
+  return '设备当前被占用，暂时无法建立调试会话。'
+}
+
+function busyHolderMeta(holder: DebugHolder | null): string | null {
+  if (!holder) return null
+  const parts: string[] = []
+  if (holder.owner) parts.push('占用者：' + holder.owner)
+  const started = formatHolderMoment(holder.started_at)
+  if (started) parts.push('开始于 ' + started)
+  if (holder.stale) {
+    parts.push('租约已到期或会话已失效')
+  } else if (typeof holder.lease_remaining_seconds === 'number') {
+    const minutes = Math.max(0, Math.round(holder.lease_remaining_seconds / 60))
+    parts.push('租约剩余约 ' + minutes + ' 分钟')
+  } else {
+    const expires = formatHolderMoment(holder.expires_at)
+    if (expires) parts.push('租约预计 ' + expires + ' 到期')
+  }
+  return parts.length > 0 ? parts.join(' · ') : null
+}
 
 interface DebugDrawerProps {
   open: boolean
@@ -203,6 +282,8 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
   const closingRef = useRef(false)
   const wsRef = useRef<WebSocket | null>(null)
   const sessionRef = useRef<string | number | null>(null)
+  const sessionTargetRef = useRef<{ resourceId: string; projectId: string } | null>(null)
+  const targetChangeCloseRef = useRef(false)
   const wsRetriesRef = useRef(0)
   /** frozen 的 ref 镜像：WS onmessage 闭包不随 frozen 重建（重建会断流重连） */
   const frozenRef = useRef(false)
@@ -250,6 +331,7 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
 
   const reset = useCallback(() => {
     setSession(null)
+    sessionTargetRef.current = null
     wsRetriesRef.current = 0
     setWsAttempt(0)
     setNodes(null)
@@ -295,56 +377,166 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
   /** open 的 ref 镜像：mutation 回调里读 props 会拿到过期闭包 */
   const openRef = useRef(open)
   openRef.current = open
+  /** 当前调试目标的 ref 镜像：create 返回时目标可能已经切走 */
+  const targetRef = useRef(target)
+  targetRef.current = target
 
-  /** 打开面板 → 创建调试会话 */
+  /** 可回收的 stale 会话：服务端回收后自动重试，用户不需要反复点按钮 */
+  const autoRetryRef = useRef(0)
+  /** 被有效 run/check/他人调试占用时的低频重试次数（等待设备自然释放） */
+  const waitRetryRef = useRef(0)
+  /** create 在飞行中目标被切走时，用它重新触发一次针对新目标的创建 */
+  const [createNonce, setCreateNonce] = useState(0)
+
+  /** 打开面板 → 创建调试会话（serial 作为变量，回调能判断是否已切走） */
   const createMutation = useMutation({
-    mutationFn: () => createDebugSession(target!.serial, '定位排查'),
-    onSuccess: (created) => {
-      if (!openRef.current) {
-        // 创建请求在途时面板已被关掉：立即释放，否则留下孤儿 active 会话占住设备租约
-        void closeDebugSession(created.id).catch(() => undefined)
+    mutationFn: async (selected: DebugTarget) => {
+      const created = await createDebugSession(
+        selected.resourceId,
+        selected.projectId,
+        selected.serial,
+        '定位排查',
+      )
+      return { created, selected }
+    },
+    onSuccess: ({ created, selected }) => {
+      // 面板已关闭或目标已切走：新建的会话没人会用，立即释放，别把设备占住。
+      // 复用（recovered）的会话可能属于另一个标签页，不能替别人关掉。
+      if (
+        !openRef.current
+        || targetRef.current?.resourceId !== selected.resourceId
+        || targetRef.current?.projectId !== selected.projectId
+        || targetRef.current?.serial !== selected.serial
+      ) {
+        if (!created.recovered) {
+          void closeDebugSession(created.id).catch(() => undefined)
+        }
+        createPendingRef.current = false
+        if (openRef.current) setCreateNonce((n) => n + 1)
         return
       }
+      autoRetryRef.current = 0
+      waitRetryRef.current = 0
       setSession({ id: created.id })
       sessionRef.current = created.id
+      sessionTargetRef.current = {
+        resourceId: selected.resourceId,
+        projectId: selected.projectId,
+      }
       setWsNotice(null)
     },
-    onError: (error) => {
+    onError: (_error, selected) => {
       createPendingRef.current = false
-      const described = describeError(error)
-      setWsNotice('调试会话创建失败（' + described.code + '）：' + described.message)
+      // 失败的是旧目标的请求：为当前目标补一次创建（否则切设备后页面会停住）
+      if (
+        openRef.current
+        && (
+          targetRef.current?.resourceId !== selected.resourceId
+          || targetRef.current?.projectId !== selected.projectId
+          || targetRef.current?.serial !== selected.serial
+        )
+      ) {
+        setCreateNonce((n) => n + 1)
+      }
     },
   })
+
+  /** mutate 的稳定引用：定时重试不因渲染换新函数而重置计时 */
+  const createMutateRef = useRef(createMutation.mutate)
+  createMutateRef.current = createMutation.mutate
 
   /** 工作区打开且选定设备 → 自动创建调试会话；失败后换设备/重进即重试 */
   const createPendingRef = useRef(false)
   useEffect(() => {
-    if (!open || !target?.serial) {
+    if (!open || !target || !target.serial) {
       createPendingRef.current = false
       return
     }
     if (session || createPendingRef.current) return
     createPendingRef.current = true
-    createMutation.mutate()
-    // 跟随 open 与目标设备变化；session/mutation 用 ref 守卫避免重复建会话
-  }, [open, target?.serial])
+    autoRetryRef.current = 0
+    waitRetryRef.current = 0
+    createMutateRef.current(target)
+    // 跟随 open 与资源身份变化；同一 serial 在不同项目的资源行不能视为同一目标。
+    // createNonce 用于「create 在飞行中目标被切走」后的补建。
+  }, [open, target?.resourceId, target?.projectId, target?.serial, createNonce])
+
+  /**
+   * 设备被「可证明已失效的调试会话」占用时，服务端会在 create 请求里先回收；
+   * 若回收与关闭 runner 有短暂竞态，这里做有限次自动重试（最多 2 次），
+   * 避免用户看到一次 409 就以为必须手动处理。运行/检查租约永远不自动重试。
+   */
+  useEffect(() => {
+    if (!createMutation.isError) return
+    const described = describeError(createMutation.error)
+    if (described.code !== 'device_busy') return
+    const holder = holderFromDetails(described.details)
+    if (!holder?.reclaimable) return
+    if (autoRetryRef.current >= 2) return
+    autoRetryRef.current += 1
+    const timer = window.setTimeout(() => {
+      const selected = targetRef.current
+      if (openRef.current && sessionRef.current === null && selected) {
+        createMutateRef.current(selected)
+      }
+    }, 2500)
+    return () => window.clearTimeout(timer)
+  }, [createMutation.isError, createMutation.error])
+
+  /**
+   * 被仍在有效的 run/check/他人调试会话占用时，不做「假重连」：低频（10s）
+   * 重试一段时间，设备自然释放后本页自动接上；超过 6 次就停，避免无限打扰。
+   */
+  useEffect(() => {
+    if (!createMutation.isError) return
+    const described = describeError(createMutation.error)
+    if (described.code !== 'device_busy') return
+    const holder = holderFromDetails(described.details)
+    if (holder?.reclaimable) return
+    if (waitRetryRef.current >= 6) return
+    waitRetryRef.current += 1
+    const timer = window.setTimeout(() => {
+      const selected = targetRef.current
+      if (openRef.current && sessionRef.current === null && selected) {
+        createMutateRef.current(selected)
+      }
+    }, 10000)
+    return () => window.clearTimeout(timer)
+  }, [createMutation.isError, createMutation.error])
 
   const detailQuery = useQuery({
     queryKey: ['debug-session', session?.id],
     queryFn: ({ signal }) => fetchDebugSession(session!.id, signal),
     enabled: open && Boolean(session),
     retry: false,
-    // 会话刚创建时 state=opening，响应里还没有 ws_path（viewer 端口未回报）。
-    // 轮询到 active 才停：建连 effect 依赖 ws_path，没有轮询它永远不会出现。
-    // closed/lost 是终态，继续轮询只会空转——恢复入口是「重建会话」。
     refetchInterval: (query) => {
-      const state = query.state.data?.state
-      return state && state !== 'active' && state !== 'closed' && state !== 'lost' ? 1500 : false
+      const detail = query.state.data
+      if (detail?.state === 'closed' || detail?.state === 'lost') return false
+      if (query.state.error && describeError(query.state.error).code === 'not_found') return false
+      return detail?.ws_path ? 10000 : 1500
     },
     // 调试页可能被切到后台（或由浏览器自动化驱动）：opening→active 的轮询
     // 不能因为标签页不可见而暂停，否则画面一直停在「未连接」。
     refetchIntervalInBackground: true,
   })
+
+  const sessionClosed = detailQuery.data?.state === 'closed' || detailQuery.data?.state === 'lost'
+    || (detailQuery.isError && describeError(detailQuery.error).code === 'not_found')
+  useEffect(() => {
+    if (!open || !session || sessionClosed) return
+    const renew = () => {
+      void keepDebugSessionOpen(session.id).then(({ ok }) => {
+        if (!ok) void queryClient.invalidateQueries({ queryKey: ['debug-session', session.id] })
+      }).catch(() => undefined)
+    }
+    renew()
+    const timer = window.setInterval(renew, 15000)
+    window.addEventListener('pageshow', renew)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('pageshow', renew)
+    }
+  }, [open, queryClient, session, sessionClosed])
 
   /** 关闭会话：DELETE + 关 WS */
   const closeMutation = useMutation({
@@ -368,27 +560,48 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
     }
   }, [])
 
-  const handleClose = useCallback(() => {
+  // 项目上下文切换导致目标资源身份变化时，先关闭本组件自己持有的旧会话。
+  // 不按 serial 判断：同一台真机在不同项目下是不同 resource_id。
+  useEffect(() => {
+    const id = sessionRef.current
+    const bound = sessionTargetRef.current
+    if (!open || id === null || !bound) return
+    if (target?.resourceId === bound.resourceId && target?.projectId === bound.projectId) return
+    if (targetChangeCloseRef.current) return
+    targetChangeCloseRef.current = true
+    void closeMutation.mutateAsync(id).then(() => {
+      if (sessionRef.current !== id) return
+      sessionRef.current = null
+      teardownSocket()
+      reset()
+      createPendingRef.current = false
+      if (openRef.current && targetRef.current) setCreateNonce((n) => n + 1)
+    }).catch((error) => {
+      const described = describeError(error)
+      setCloseError('切换项目时关闭旧调试会话失败（' + described.code + '）：' + described.message)
+    }).finally(() => {
+      targetChangeCloseRef.current = false
+    })
+  }, [open, target?.resourceId, target?.projectId, closeMutation.mutateAsync, reset, teardownSocket])
+
+  const handleClose = useCallback(async () => {
+    if (closeMutation.isPending) return
     const id = sessionRef.current
     if (id !== null) {
+      try {
+        await closeMutation.mutateAsync(id)
+      } catch {
+        return
+      }
       closingRef.current = true
       teardownSocket()
-      closeMutation.mutate(id)
       sessionRef.current = null
     }
+    openRef.current = false
     onClose()
     reset()
     void queryClient.invalidateQueries({ queryKey: ['resources'] })
   }, [closeMutation, onClose, queryClient, reset, teardownSocket])
-
-  /** 页面级工作区：离开调试标签（卸载）时释放会话，设备不被占死 */
-  const unmountCloseRef = useRef(handleClose)
-  unmountCloseRef.current = handleClose
-  useEffect(() => {
-    return () => {
-      if (sessionRef.current !== null) unmountCloseRef.current()
-    }
-  }, [])
 
   /**
    * Esc 关闭（原先是原生 <dialog> 自带的行为）。
@@ -480,7 +693,7 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
       if ((code === 4403 || code === 4404) && cachedState && cachedState !== 'opening') {
         // 会话激活后被拒（已关闭，或后端重启丢了 viewer 端口表）：重连救不了。
         // 探一次 detail，closed 终态的「重建会话」入口靠这次 refetch 浮出来。
-        setWsNotice('连接已断开：会话已结束或采集服务失效，可重建会话或返回设备池重试。')
+        setWsNotice('投屏已断开，正在检查调试会话。')
         void queryClient.refetchQueries({ queryKey: ['debug-session', sessionRef.current] })
         return
       }
@@ -497,7 +710,7 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
         return
       }
       // 服务端关闭（会话结束 / 1000），明确提示而不是静默黑屏
-      setWsNotice('连接已断开：会话已结束')
+      setWsNotice('投屏已断开。')
       // detailQuery 在 active 后就停轮了，会话后端侧被关（runner 死/平台重启）
       // 前端不会自己知道——重试耗尽说明媒体通道救不了，主动探一次会话状态，
       // closed 终态的「重建会话」入口就靠这次 refetch 浮出来。
@@ -530,37 +743,21 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
     // 真变化（opening→active / →closed）才重跑。onclose 里的 cachedState 读它。
   }, [open, session, detailQuery.data?.ws_path, detailQuery.data?.state, wsAttempt, previewMode])
 
-  /** 卸载兜底：组件销毁（页面切换）也要关会话 */
-  useEffect(() => {
-    return () => {
-      const id = sessionRef.current
-      if (id !== null) {
-        teardownSocket()
-        void closeDebugSession(id).catch(() => undefined)
-        sessionRef.current = null
-      }
-    }
-  }, [teardownSocket])
-
-  /** open 转 false 的兜底：面板仍挂载、但父组件清掉了 target（或任何不经
-   *  handleClose 的关闭路径）时，活动会话必须就地释放，否则成为孤儿会话，
-   *  一直占住设备租约到 expires_at。handleClose 已先清 sessionRef，不会重复关。 */
+  // 刷新、关闭窗口及卸载只停止本页心跳。另一标签页可继续使用同一个会话。
   useEffect(() => {
     if (open) return
     const id = sessionRef.current
     if (id === null) return
     sessionRef.current = null
     teardownSocket()
-    void closeDebugSession(id).catch(() => undefined)
-    // session state 也要清掉：否则残留的旧会话 id 会挡住下次自动建会话，
-    // 并让 detailQuery/WS effect 拿着已关闭的会话空转。
     reset()
   }, [open, reset, teardownSocket])
 
   /** 会话建立/释放上抛（模板页签按会话隔离调用 /templates） */
   useEffect(() => {
-    onSessionChange?.(session ? session.id : null)
-  }, [onSessionChange, session])
+    if (sessionClosed) sessionRef.current = null
+    onSessionChange?.(session && !sessionClosed ? session.id : null)
+  }, [onSessionChange, session, sessionClosed])
 
   /** 采集快照 + 层级树 + 同一快照的图片 */
   const snapshotMutation = useMutation({
@@ -621,23 +818,47 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
 
   /** 会话必须 active 才能碰 vendor：opening 期间 /templates 一律
    * `debug_session_not_active`，提前请求只会在界面上挂一条红字。 */
-  const sessionActive = detailQuery.data?.state === 'active'
-  /** 终态会话（closed/lost）：媒体通道重连救不了，唯一出口是重建会话。 */
-  const sessionClosed = detailQuery.data?.state === 'closed' || detailQuery.data?.state === 'lost'
+  const sessionActive = !sessionClosed && detailQuery.data?.state === 'active' && Boolean(detailQuery.data.ws_path)
+  /** 会话正在拉起 viewer：此时「重连/恢复」都没有意义，只显示进度 */
+  const sessionOpening = !sessionClosed && detailQuery.data?.state === 'opening'
+  /** active 但平台没有 viewer 端口：runner 可能在重登记，重连媒体无效，等服务端收敛 */
+  const sessionRecovering = !sessionClosed
+    && detailQuery.data?.state === 'active'
+    && detailQuery.data?.viewer_ready === false
+  const sessionStarting = sessionOpening || sessionRecovering
+  const sessionStartingLabel = sessionOpening ? '采集服务启动中…' : '采集服务恢复中…'
   const closeReason = detailQuery.data?.close_reason ?? null
 
   /** close_reason → 可行动文案；未知原因如实带上原值。 */
   const closeReasonText = useCallback((reason: string | null) => {
     const known: Record<string, string> = {
-      local_lease_busy:
-        '设备被另一个调试进程占用（多为平台重启残留的旧会话进程；稍候再试或重启平台）',
+      local_lease_busy: '此设备上的操作尚未结束。等设备空闲后再重建会话。',
+      debug_expired: '调试会话已超时，旧租约已安全释放。',
       spawn_failed: '采集服务（runner）启动失败',
+      spawn_timeout: '采集服务启动超时，旧会话已安全回收。',
+      viewer_unavailable: '采集服务未能启动画面通道（设备可能被其他进程占用或 adb 异常）。',
+      timeout: '调试会话达到时长上限，已自动结束。',
+      cancelled: '调试会话已取消。',
+      fence_mismatch: '会话租约已失效，旧采集进程已停止。',
       client_closed: '会话已被关闭（本页或其他页面操作）',
-      runner_exit: '采集服务已退出',
+      runner_exit: '采集服务已退出，旧会话与租约已回收。',
     }
     if (!reason) return '会话已结束，请重建会话。'
     return known[reason] ?? ('会话已结束（原因：' + reason + '）')
   }, [])
+
+  /** 建立会话失败的可解释信息：设备占用来自后端 details.holder，不自行猜测。 */
+  const createFailure = createMutation.isError ? describeError(createMutation.error) : null
+  const createHolder = createFailure && createFailure.code === 'device_busy'
+    ? holderFromDetails(createFailure.details)
+    : null
+  const createHolderMeta = busyHolderMeta(createHolder)
+  /** 运行/检查/他人调试会话占用时，「重试连接」没有意义，只提供刷新。 */
+  const canRetryCreate = createFailure?.code !== 'device_busy'
+    || createHolder === null
+    || Boolean(createHolder?.stale)
+    || Boolean(createHolder?.reclaimable)
+    || Boolean(createHolder?.is_current_browser)
 
   // ------------------------------------------------------------ 预览传输（H.264 → JPEG 回退）
   /** 手动重连实时画面：清退避计数、按当前传输模式重开通道，不必拆掉整个会话。
@@ -652,32 +873,21 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
     setWsAttempt((n) => n + 1)
   }, [])
 
-  /** 终态/僵死会话就地重建：先尽力 DELETE 旧会话再走与自动建会话相同的
-   * 创建路径，不必「返回设备池再进」。DELETE 对终态是幂等空操作；对
-   * 「行仍 active 但通道已死」（runner 悄悄死掉）则释放租约并按命令行
-   * 杀掉孤儿 runner——跳过这步直接建，新 runner 会 DeviceBusy 秒关。
-   * 不能用 createPendingRef 做入口守卫：初始自动建会话成功后它一直是 true。 */
-  const recreatePendingRef = useRef(false)
-  const recreateSession = useCallback(async () => {
-    if (!target?.serial || recreatePendingRef.current || createMutation.isPending) return
-    recreatePendingRef.current = true
-    try {
-      const staleId = sessionRef.current
-      sessionRef.current = null
-      teardownSocket()
-      reset()
-      if (staleId !== null) {
-        try {
-          await closeDebugSession(staleId)
-        } catch {
-          // 旧会话关闭失败不拦重建：新会话若真被旧租约挡住，409 会自己上屏
-        }
-      }
-      createMutation.mutate()
-    } finally {
-      recreatePendingRef.current = false
-    }
-  }, [createMutation, reset, target?.serial, teardownSocket])
+  /**
+   * 恢复/重建会话：先清掉本地陈旧引用，再让后端按「同浏览器已有会话」语义
+   * 决定是复用原 session（不新增 lease）还是回收残留后新建。媒体通道断开
+   * 但会话仍有效时不需要走这里，用 reconnectLive 只重连媒体。
+   */
+  const recreateSession = useCallback(() => {
+    if (!target || !target.serial || createMutation.isPending) return
+    sessionRef.current = null
+    createPendingRef.current = false
+    autoRetryRef.current = 0
+    waitRetryRef.current = 0
+    teardownSocket()
+    reset()
+    createMutation.mutate(target)
+  }, [createMutation, reset, target?.resourceId, target?.projectId, target?.serial, teardownSocket])
   useEffect(() => {
     if (!open || !session) return
     const choice = choosePreviewTransport(typeof VideoDecoder !== 'undefined')
@@ -719,7 +929,7 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
       onError: (code, message) => {
         if (code === 'closed-4429') {
           // 视频信道每会话限一个客户端：另一个页面（或僵死的旧连接）正占着画面。
-          setWsNotice('该会话的视频画面已在另一个页面打开；关闭那边的调试工作区后点「重新连接」。')
+          setWsNotice('另一标签页正在播放高清画面。本页使用兼容预览。')
           setPreviewMode('jpeg')
           setPreviewFps(null)
           setLiveFrameSeen(false)
@@ -734,7 +944,7 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
         if (code === 'closed-4450') {
           // 平台到 viewer 的视频通道没起来（runner/viewer 已失效）：重连救不了。
           // 行仍 active 时按钮还是「重新连接」，如实告诉用户它救不了。
-          setWsNotice('视频通道不可用（设备采集服务已失效）；请点「返回设备池」重新进入调试。')
+          setWsNotice('视频通道暂时不可用，已尝试兼容预览。')
           setPreviewMode('jpeg')
           setPreviewFps(null)
           setLiveFrameSeen(false)
@@ -1261,7 +1471,7 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
           : '未连接'
 
   /** 设备档案分辨率（原型 d.res）；vendor 实时流可能是缩放帧，不能拿它冒充分辨率 */
-  const currentDevice = devices.find((device) => device.resource_key === target?.serial) ?? null
+  const currentDevice = devices.find((device) => device.id === target?.resourceId) ?? null
   const deviceResolution = currentDevice?.profile?.screen_resolution
     ?? (frameSize ? frameSize.w + ' × ' + frameSize.h : '—')
 
@@ -1318,11 +1528,11 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
       <div className="toolbar mb">
         <select
           aria-label="调试设备"
-          value={target?.serial ?? ''}
+          value={target?.resourceId ?? ''}
           disabled={createMutation.isPending || closeMutation.isPending}
           onChange={async (event) => {
-            const picked = devices.find((d) => d.resource_key === event.target.value)
-            if (!picked || picked.resource_key === target?.serial) return
+            const picked = devices.find((d) => d.id === event.target.value)
+            if (!picked || picked.id === target?.resourceId) return
             const id = sessionRef.current
             if (id !== null) {
               try {
@@ -1341,7 +1551,7 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
             void queryClient.invalidateQueries({ queryKey: ['resources'] })
           }}
         >
-          {target && !devices.some((device) => device.resource_key === target.serial) ? <option value={target.serial}>{target.label} · 当前调试设备</option> : null}
+          {target && !devices.some((device) => device.id === target.resourceId) ? <option value={target.resourceId}>{target.label} · 当前调试设备</option> : null}
           {!target && devices.length === 0 ? <option value="">没有可调试设备</option> : null}
           {devices.map((device) => {
             // 原型口径：name / os；档案缺失时如实回落设备编号
@@ -1349,7 +1559,7 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
               ? (device.profile.os_name + ' ' + (device.profile.os_version ?? '')).trim()
               : device.resource_key
             return (
-              <option key={device.id} value={device.resource_key}>
+              <option key={device.id} value={device.id}>
                 {device.name} / {os}
               </option>
             )
@@ -1422,6 +1632,56 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
       </div>
 
       <div className="debug-workspace-body">
+        {createFailure ? (
+          <div className="mb">
+            <Notice
+              tone={createFailure.code === 'device_busy' ? 'amber' : 'red'}
+              title={createFailure.code === 'device_busy' ? '设备暂不可调试' : '调试会话建立失败'}
+            >
+              {createFailure.code === 'device_busy'
+                ? busyHolderText(createHolder)
+                : createFailure.message}
+              {createHolderMeta ? (
+                <div className="small muted" style={{ marginTop: 6 }}>{createHolderMeta}</div>
+              ) : null}
+              <div className="flex wrap" style={{ marginTop: 8, gap: 8 }}>
+                {canRetryCreate ? (
+                  <Button
+                    size="small"
+                    kind="primary"
+                    disabled={createMutation.isPending}
+                    onClick={() => {
+                      const selected = targetRef.current
+                      if (selected) createMutation.mutate(selected)
+                    }}
+                  >
+                    {createMutation.isPending ? '连接中…' : createHolder?.reclaimable ? '立即重试' : '重试连接'}
+                  </Button>
+                ) : null}
+                <Button
+                  size="small"
+                  disabled={createMutation.isPending}
+                  onClick={() => {
+                    // 刷新设备池 + 重新检查占用：设备已释放时会直接接上；
+                    // 仍被占用则拿到最新占用者/剩余时间，不是无反馈的假重连。
+                    void queryClient.invalidateQueries({ queryKey: ['resources'] })
+                    const selected = targetRef.current
+                    if (selected) createMutation.mutate(selected)
+                  }}
+                >
+                  刷新并重试
+                </Button>
+              </div>
+              {!canRetryCreate ? (
+                <div className="small muted" style={{ marginTop: 6 }}>
+                  {createHolder?.kind === 'local_process'
+                    ? '该进程不属于可安全接管的调试会话，本页不会强制终止；会低频重试约 1 分钟，若仍未释放请等待对应任务结束后点「刷新并重试」。'
+                    : '当前占用来自仍在有效的运行/检查/他人调试会话，重连不会抢占。本页会自动重试约 1 分钟；也可稍后点「刷新并重试」重新检查。'}
+                </div>
+              ) : null}
+            </Notice>
+          </div>
+        ) : null}
         {sessionClosed ? (
           // F4：终态只有一条主提示，恢复动作（重建会话）就在提示内；
           // 关闭码/传输细节收进可展开详情，不再三条提示重复刷屏。
@@ -1453,7 +1713,19 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
               {wsNotice}
               {wsStatus !== 'open' ? (
                 <div className="flex" style={{ marginTop: 8 }}>
-                  <Button size="small" onClick={reconnectLive}>重新连接</Button>
+                  {/* 只有会话仍 active 且 viewer 端口在时，重连媒体才有意义；
+                      否则交给服务端恢复/回收原会话，避免「点重新连接永远无效」。 */}
+                  {sessionStarting ? (
+                    <Button size="small" disabled>{sessionStartingLabel}</Button>
+                  ) : (
+                    <Button
+                      size="small"
+                      disabled={createMutation.isPending}
+                      onClick={sessionActive ? reconnectLive : recreateSession}
+                    >
+                      {sessionActive ? '重新连接' : '恢复会话'}
+                    </Button>
+                  )}
                 </div>
               ) : null}
             </Notice>
@@ -1476,9 +1748,15 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
         ) : null}
         {!target && !createMutation.isPending ? (
           <div className="mb">
-            <Notice tone="amber" title="没有可调试设备">
-              当前没有 ready 且空闲的 Android 设备（可能正被运行或其他调试会话占用）；设备空闲后自动建立会话。
-            </Notice>
+            {devices.length === 0 ? (
+              <Notice tone="amber" title="没有可调试设备">
+                当前没有 ready 的 Android 设备；请先到「执行资源」同步设备池，再回到本页。
+              </Notice>
+            ) : (
+              <Notice tone="blue" title="请选择调试设备">
+                在上方设备下拉框选择一台设备；选中后会自动建立调试会话。
+              </Notice>
+            )}
           </div>
         ) : null}
         {createMutation.isPending ? (
@@ -1510,9 +1788,15 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
                   <Button size="small" onClick={recreateSession} disabled={createMutation.isPending}>
                     {createMutation.isPending ? '重建中…' : '重建会话'}
                   </Button>
+                ) : sessionStarting ? (
+                  <Button size="small" disabled>{sessionStartingLabel}</Button>
                 ) : wsStatus !== 'open' ? (
-                  <Button size="small" onClick={reconnectLive}>
-                    重新连接
+                  <Button
+                    size="small"
+                    disabled={createMutation.isPending}
+                    onClick={sessionActive ? reconnectLive : recreateSession}
+                  >
+                    {sessionActive ? '重新连接' : '恢复会话'}
                   </Button>
                 ) : null}
               </span>
@@ -1529,7 +1813,7 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
               onPointerCancel={finishControlPointer}
             >
               <div className="phone">
-                <div className="phone-camera" />
+                <div className="phone-camera" aria-hidden="true" />
                 <div className="debug-frame" ref={stageRef} style={{ display: frameSize ? undefined : 'none' }}>
                   <canvas ref={canvasRef} aria-label="设备画面预览" />
                   {/* F1：断线/终态后旧图明确标记过期，盖在画面上不挡操作 */}

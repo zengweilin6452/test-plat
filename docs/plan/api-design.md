@@ -274,9 +274,17 @@ PUT  /api/v1/gate-policies/{id}            # 改阈值，不回写历史
 ### 2.7 调试会话与模板
 
 ```http
-POST   /api/v1/debug-sessions { "serial": "7f3a", "purpose": "定位排查" }
-// 201 -> { "id": 9, "state": "opening" }   state: opening → active → closing → closed
+POST   /api/v1/debug-sessions {
+  "resource_id": "<当前项目选中的 execution_resources.id>",
+  "project_id": "<该资源所属项目>",
+  "serial": "7f3a",
+  "purpose": "定位排查"
+}
+// 201 -> { "id": 9, "state": "opening" }；会话绑定指定 resource_id，不按 serial 猜选资源
+// 同一物理 serial 的跨项目资源记录仍全局互斥；同浏览器仅复用 resource_id/project_id 完全一致的会话
 GET    /api/v1/debug-sessions/{id}     # 含 base_url 与 ws_path
+POST   /api/v1/debug-sessions/{id}/presence { "browser_id": "..." }
+       # { ok }；浏览器每 15s 续客户端 120s 空闲期限，不续 Runner 租约
 DELETE /api/v1/debug-sessions/{id}
 WS     /api/v1/ws/debug/{id}           # 代理 vendor /api/v1/preview
 POST   /api/v1/debug-sessions/{id}/control            # { enabled } 领取/释放真机控制权

@@ -46,6 +46,80 @@ import type { Platform, TargetScope } from '../types'
 
 type UiTab = 'suites' | 'cases' | 'debug' | 'templates'
 
+/**
+ * 调试目标跨刷新保留（sessionStorage，仅当前标签页）：
+ * 页面刷新后仍能按同一浏览器身份回到原调试会话，而不是留下一个没人认领的
+ * active 会话把设备占住。主动「返回设备池」会清掉它。
+ */
+const DEBUG_TARGET_KEY = 'testdock.debug.target'
+const DEBUG_DEVICE_KEY = 'testdock.debug.device'
+
+function readStoredDebugDeviceSerial(): string | null {
+  try {
+    return window.sessionStorage.getItem(DEBUG_DEVICE_KEY)
+  } catch {
+    return null
+  }
+}
+
+function storeDebugDeviceSerial(serial: string): void {
+  try {
+    window.sessionStorage.setItem(DEBUG_DEVICE_KEY, serial)
+  } catch {
+    // 存储被禁用时，不影响当前页面内的调试。
+  }
+}
+
+function readStoredDebugTarget(): DebugTarget | null {
+  try {
+    const raw = window.sessionStorage.getItem(DEBUG_TARGET_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as {
+      resourceId?: unknown
+      projectId?: unknown
+      serial?: unknown
+      label?: unknown
+    } | null
+    if (
+      !parsed
+      || typeof parsed.resourceId !== 'string'
+      || !parsed.resourceId
+      || typeof parsed.projectId !== 'string'
+      || !parsed.projectId
+      || typeof parsed.serial !== 'string'
+      || !parsed.serial
+    ) return null
+    return {
+      resourceId: parsed.resourceId,
+      projectId: parsed.projectId,
+      serial: parsed.serial,
+      label: typeof parsed.label === 'string' ? parsed.label : parsed.serial,
+    }
+  } catch {
+    return null
+  }
+}
+
+function storeDebugTarget(target: DebugTarget | null): void {
+  try {
+    if (target?.serial) {
+      window.sessionStorage.setItem(
+        DEBUG_TARGET_KEY,
+        JSON.stringify({
+          resourceId: target.resourceId,
+          projectId: target.projectId,
+          serial: target.serial,
+          label: target.label,
+        }),
+      )
+    } else {
+      window.sessionStorage.removeItem(DEBUG_TARGET_KEY)
+    }
+  } catch {
+    // 隐私模式 / 存储被禁用：不影响当前页面内的恢复
+  }
+}
+
 const TABS: TabItem<UiTab>[] = [
   { value: 'suites', label: '测试套件' },
   { value: 'cases', label: '测试用例' },
@@ -131,7 +205,11 @@ export function UiPage({ mode = 'suites' }: { mode?: 'suites' | 'debug' | 'templ
   const [tab, setTab] = useState<UiTab>(mode)
   const [runSuite, setRunSuite] = useState<SuiteRecord | null>(null)
   const [wizardOpen, setWizardOpen] = useState(false)
-  const [debugTarget, setDebugTarget] = useState<DebugTarget | null>(null)
+  // /debug 深链：刷新后从 sessionStorage 恢复上次设备，重连原会话而不是
+  // 留下无人认领的 active 会话。显式「返回设备池」会清空。
+  const [debugTarget, setDebugTarget] = useState<DebugTarget | null>(
+    () => (mode === 'debug' ? readStoredDebugTarget() : null),
+  )
   // 执行资源页「打开调试」跳转进来：落在调试标签并锚定该设备（消费即清空）
   const consumeHandoff = useDebugHandoff((state) => state.consume)
   useEffect(() => {
@@ -139,6 +217,10 @@ export function UiPage({ mode = 'suites' }: { mode?: 'suites' | 'debug' | 'templ
     const pending = consumeHandoff()
     if (pending) setDebugTarget(pending)
   }, [consumeHandoff, mode])
+  useEffect(() => {
+    if (mode !== 'debug') return
+    storeDebugTarget(debugTarget)
+  }, [debugTarget, mode])
   // 保持调试工作区挂载，切换标签时保留当前会话。
   const [debugEngaged, setDebugEngaged] = useState(false)
   useEffect(() => {
@@ -160,12 +242,11 @@ export function UiPage({ mode = 'suites' }: { mode?: 'suites' | 'debug' | 'templ
     enabled: tab === 'debug',
     retry: false,
   })
-  // 调试设备按 serial 去重：同一物理设备按项目各登记一行（INV-09），
-  // 不去重调试下拉会出现 N 个同 serial 选项；会话按 serial 创建，选哪行等价。
-  // 当前上下文项目的行优先保留，保证会话归属跟随项目过滤。
+  // 调试设备按 serial 去重：同一物理设备按项目各登记一行（INV-09）。
+  // 下拉只展示当前项目优先的那一行，但会话必须携带该行 resource_id/project_id。
   const readyDevices = useMemo(() => {
     const rows = (resourcesQuery.data?.items ?? []).filter(
-      (item) => item.status === 'ready' && !item.busy,
+      (item) => item.status === 'ready',
     )
     const byKey = new Map<string, ResourceRecord>()
     for (const row of rows) {
@@ -180,9 +261,26 @@ export function UiPage({ mode = 'suites' }: { mode?: 'suites' | 'debug' | 'templ
     }
     return [...byKey.values()]
   }, [resourcesQuery.data, ctx.projectId])
+  const defaultDebugDevice = readyDevices.find((device) => !device.busy) ?? readyDevices[0]
+  // 刷新或切换项目后，旧的 sessionStorage / handoff 目标必须重新锚定到当前项目资源。
   useEffect(() => {
-    if (tab === 'debug' && !debugTarget && readyDevices[0]) setDebugTarget(toDebugTarget(readyDevices[0]))
-  }, [tab, debugTarget, readyDevices])
+    if (tab !== 'debug' || !resourcesQuery.isSuccess || !debugTarget) return
+    const exact = readyDevices.find(
+      (device) => device.id === debugTarget.resourceId && device.project_id === debugTarget.projectId,
+    )
+    if (exact) return
+    const sameSerial = readyDevices.find((device) => device.resource_key === debugTarget.serial)
+    setDebugTarget(sameSerial ? toDebugTarget(sameSerial) : null)
+  }, [tab, resourcesQuery.isSuccess, readyDevices, debugTarget?.resourceId, debugTarget?.projectId, debugTarget?.serial])
+  useEffect(() => {
+    if (tab === 'debug' && !debugTarget && defaultDebugDevice) {
+      const previous = readyDevices.find((device) => device.resource_key === readStoredDebugDeviceSerial())
+      setDebugTarget(toDebugTarget(previous ?? defaultDebugDevice))
+    }
+  }, [tab, debugTarget, defaultDebugDevice, readyDevices])
+  useEffect(() => {
+    if (debugTarget) storeDebugDeviceSerial(debugTarget.serial)
+  }, [debugTarget])
 
   // ---- 套件 / 用例 tab ----
   // 后端 P2 起就有 GET /suites 与 /suites/{id}/versions；用例清单不在独立表里，
@@ -546,15 +644,14 @@ export function UiPage({ mode = 'suites' }: { mode?: 'suites' | 'debug' | 'templ
         <div style={{ display: tab === 'debug' ? undefined : 'none' }}>
           <DebugDrawer
             open={debugEngaged || tab === 'debug'}
-            target={
-              debugTarget
-              ?? (readyDevices[0] ? toDebugTarget(readyDevices[0]) : null)
-            }
+            target={debugTarget}
             devices={readyDevices}
             onTargetChange={(target) => setDebugTarget(target)}
             focus={debugFocus}
             onFocusChange={setDebugFocus}
             onClose={() => {
+              // 显式返回设备池：清掉跨刷新恢复意图，下次进入 /debug 不再自动连旧设备
+              storeDebugTarget(null)
               setDebugTarget(null)
               setDebugEngaged(false)
               setDebugFocus(false)
@@ -575,10 +672,10 @@ export function UiPage({ mode = 'suites' }: { mode?: 'suites' | 'debug' | 'templ
 
 
 function toDebugTarget(device: ResourceRecord): DebugTarget {
-  const hint = device.lease
-    ? device.lease.run_id
-      ? '运行 ' + device.lease.run_id.slice(0, 8) + ' 占用中'
-      : '调试会话占用中'
-    : null
-  return { serial: device.resource_key, label: device.name, leaseHint: hint }
+  return {
+    resourceId: device.id,
+    projectId: device.project_id,
+    serial: device.resource_key,
+    label: device.name,
+  }
 }

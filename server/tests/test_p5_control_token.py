@@ -92,7 +92,12 @@ def test_spawn_token_passes_internal_guard(api_client, p3_project, monkeypatch, 
     serial = p3_project["resources"][0]["serial"]
     resp = api_client.post(
         "/api/v1/debug-sessions",
-        json={"serial": serial, "purpose": "token regression"},
+        json={
+            "resource_id": p3_project["resources"][0]["id"],
+            "project_id": p3_project["project_id"],
+            "serial": serial,
+            "purpose": "token regression",
+        },
         headers=CLIENT_HEADERS,
     )
     assert resp.status_code == 201, resp.text

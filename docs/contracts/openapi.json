@@ -866,6 +866,46 @@
         }
       }
     },
+    "/api/v1/debug-sessions/{session_id}/presence": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true
+          },
+          {
+            "in": "header",
+            "name": "X-TestDock-Client",
+            "required": false
+          }
+        ],
+        "request": {
+          "additionalProperties": true,
+          "title": "Body",
+          "type": "object"
+        },
+        "responses": {
+          "200": {
+            "additionalProperties": true,
+            "title": "Response Debug Client Presence Api V1 Debug Sessions  Session Id  Presence Post",
+            "type": "object"
+          },
+          "400": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          "409": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          "422": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          "500": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          }
+        }
+      }
+    },
     "/api/v1/debug-sessions/{session_id}/snapshots": {
       "post": {
         "parameters": [

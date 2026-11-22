@@ -170,22 +170,49 @@ def _start_temp_instance() -> str:
     try:
         if not _wait_ready(TMP_PORT):
             raise RuntimeError("临时 PG 端口未就绪")
-        created = subprocess.run(
-            [
-                str(_pg_bin("createdb")),
-                "-h",
-                "127.0.0.1",
-                "-p",
-                str(TMP_PORT),
-                "-U",
-                "testdock",
-                "testdock",
-            ],
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            text=True,
-        )
+        # 便携包偶尔缺 createdb.exe（只有 psql.exe）。两种入口都只作用于
+        # 本次进程私有的临时实例，不碰 127.0.0.1:55432 的项目库。
+        createdb = _pg_bin("createdb")
+        if createdb.exists():
+            created = subprocess.run(
+                [
+                    str(createdb),
+                    "-h",
+                    "127.0.0.1",
+                    "-p",
+                    str(TMP_PORT),
+                    "-U",
+                    "testdock",
+                    "testdock",
+                ],
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                text=True,
+            )
+        else:
+            created = subprocess.run(
+                [
+                    str(_pg_bin("psql")),
+                    "-h",
+                    "127.0.0.1",
+                    "-p",
+                    str(TMP_PORT),
+                    "-U",
+                    "testdock",
+                    "-d",
+                    "postgres",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                    "-c",
+                    "CREATE DATABASE testdock",
+                ],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                text=True,
+            )
         if created.returncode != 0:
             raise RuntimeError(f"建库失败：{created.stderr}\n{created.stdout}")
         dsn = f"postgresql+psycopg://testdock@127.0.0.1:{TMP_PORT}/testdock"

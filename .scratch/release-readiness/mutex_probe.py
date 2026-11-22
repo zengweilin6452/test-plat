@@ -1,7 +1,10 @@
 """一次性互斥探针：运行占用设备期间尝试创建调试会话。
 
-流程：启动 joint 运行 → 轮询到租约激活（dispatching/running）→ 立即 POST /debug-sessions
-→ 打印响应 → 关闭会话（若创建成功）→ 取消运行收尾。
+流程：启动 joint 运行 → 等待运行绑定资源并持有租约 → 使用运行实际绑定的
+resource_id / project_id / serial 创建调试会话 → 打印响应 → 清理会话（若创建成功）
+→ 取消运行收尾。
+
+注意：调试创建接口必须显式绑定项目资源；不要再使用旧版仅传 serial 的请求体。
 """
 import json
 import time
@@ -28,26 +31,49 @@ status, run = call("POST", "/runs", {
     "request_key": f"rr-mutex2-{int(time.time())}",
 })
 print("run:", run.get("display_id"), run.get("id"))
+if status >= 300 or not run.get("id"):
+    raise SystemExit(f"run create failed: HTTP {status}: {json.dumps(run, ensure_ascii=False)}")
+
 rid = run["id"]
 
 deadline = time.time() + 20
 lease_active = False
+run_view = run
 while time.time() < deadline:
-    _, r = call("GET", f"/runs/{rid}")
-    if r.get("state") in ("dispatching", "running", "finalizing"):
+    _, run_view = call("GET", f"/runs/{rid}")
+    state = run_view.get("state")
+    # 调度器完成资源绑定后，详情同时具备项目、资源 ID 和物理 serial。
+    if (
+        state in ("dispatching", "running", "finalizing")
+        and run_view.get("resource_id")
+        and run_view.get("project_id")
+        and run_view.get("resource_name")
+    ):
         lease_active = True
         break
-    if r.get("state") in ("completed", "errored", "cancelled"):
+    if state in ("completed", "errored", "cancelled"):
         break
     time.sleep(0.3)
-print("run_state_before_probe:", r.get("state"), "lease_active:", lease_active)
+
+print(
+    "run_state_before_probe:", run_view.get("state"),
+    "lease_active:", lease_active,
+    "resource:", run_view.get("resource_name"),
+)
 
 if lease_active:
-    st, sess = call("POST", "/debug-sessions", {"serial": "749622c9"})
+    payload = {
+        "resource_id": run_view["resource_id"],
+        "project_id": run_view["project_id"],
+        "serial": run_view["resource_name"],
+    }
+    st, sess = call("POST", "/debug-sessions", payload)
     print("debug_create ->", st, json.dumps(sess, ensure_ascii=False)[:300])
     if st < 300:
         call("DELETE", f"/debug-sessions/{sess['id']}")
         print("debug session cleaned")
+else:
+    print("probe skipped: run did not acquire a fully identified resource within 20s")
 
 # 收尾：取消运行，释放设备
 st2, cancelled = call("POST", f"/runs/{rid}/cancel", {})
