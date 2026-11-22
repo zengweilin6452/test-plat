@@ -146,6 +146,7 @@ export function fetchTasks(
   runState?: string,
   testTypeOverride?: string,
   projectId?: string | null,
+  savedOnly?: boolean,
 ) {
   return api.get<TasksResponse>('/tasks', {
     // 兼容旧签名：fetchTasks(testType, q)（工单 20 新增 run_state 过滤）
@@ -153,6 +154,7 @@ export function fetchTasks(
     q,
     run_state: runState,
     project_id: projectId || undefined,
+    saved_only: savedOnly,
   }, signal)
 }
 
@@ -189,6 +191,26 @@ export function patchTask(
 }
 
 /** POST /api/v1/runs —— 发起运行；重跑用 parent_run_id 关联原运行（工单 11） */
+export interface SubmittedRun {
+  id: string
+  display_id: string
+  state: string
+  duplicate?: boolean
+}
+
+export function executeRun(body: Omit<CreateTaskRequest, 'name' | 'test_type'> & {
+  name?: string
+  test_type: 'ui' | 'performance'
+  request_key: string
+  save_configuration: boolean
+}) {
+  return api.post<SubmittedRun>('/runs/execute', body)
+}
+
+export function executeTask(taskId: string, body: { request_key: string; device?: { resource_id: string } }) {
+  return api.post<SubmittedRun>('/tasks/' + encodeURIComponent(taskId) + '/execute', body)
+}
+
 export function createRun(body: {
   application_id: string
   task_id: string
@@ -196,8 +218,9 @@ export function createRun(body: {
   platform: string
   request_key: string
   parent_run_id?: string
+  device?: { resource_id: string }
 }) {
-  return api.post<{ id: string; display_id: string; state: string; duplicate?: boolean }>(
+  return api.post<SubmittedRun>(
     '/runs',
     body,
   )

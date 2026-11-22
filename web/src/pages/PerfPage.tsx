@@ -15,7 +15,7 @@
  * 联动（joint）运行同样产出性能组件与门禁结论，因此一并列出。
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { request, describeError } from '../api/client'
 import { createGateEvaluation, fetchAnalysis, fetchRuns } from '../api/endpoints'
@@ -29,12 +29,13 @@ import { Notice } from '../components/Notice'
 import { Tabs } from '../components/Tabs'
 import { useEffectiveContext } from '../store/effectiveContext'
 import { Table, type Column } from '../components/Table'
-import { RunDrawer } from '../components/RunDrawer'
-import { TaskWizard, newRequestKey } from '../components/TaskWizard'
+import { QuickRun } from '../components/QuickRun'
 import { useToast } from '../components/Toast'
+import { newRequestKey } from '../components/wizard/wizardModel'
 import { TARGET_CATALOG, isImplementedPlatform, isPerformanceType, moduleName } from '../constants'
 import { displayStatus } from '../lib/display'
 import { DASH, fmtDateTime } from '../lib/fmt'
+import { contextSearch, runLocation } from '../lib/navigation'
 import { pagePhase, type PagePhase } from '../lib/pageState'
 import { useTargetScope } from '../store/scope'
 import type {
@@ -42,7 +43,7 @@ import type {
   GateCheck,
   RunAnalysis,
 } from '../api/types'
-import type { CreateTaskResponse, Platform, RunOutcome, RunRecord } from '../types'
+import type { RunOutcome, RunRecord } from '../types'
 
 /** 指标口径展示名；未登记的 key 原样显示，不猜单位 */
 const METRIC_LABELS: Record<string, string> = {
@@ -105,7 +106,8 @@ function ScopedPerfPage() {
   const [policyId, setPolicyId] = useState('')
   const planned = !isImplementedPlatform(targetScope)
   const [wizardOpen, setWizardOpen] = useState(false)
-  const [activeRunId, setActiveRunId] = useState<string | null>(null)
+  const { search } = useLocation()
+  const navigate = useNavigate()
   // 分析页状态：选中运行 / 选中的判定（试算后切到那条）/ 试算用基线
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const [evaluationId, setEvaluationId] = useState<string | null>(null)
@@ -119,14 +121,7 @@ function ScopedPerfPage() {
     retry: false,
   })
 
-  function openTaskOfRun(run: RunRecord) { setActiveRunId(run.id) }
-
-  function handleCreated(created: CreateTaskResponse) {
-    toast.show('任务已创建：' + created.display_id + '（编号 ' + created.id + '）', 'success')
-    setWizardOpen(false)
-    void queryClient.invalidateQueries({ queryKey: ['tasks'] })
-    void queryClient.invalidateQueries({ queryKey: ['runs'] })
-  }
+  function openRun(run: RunRecord) { navigate(runLocation(search, run.id)) }
 
   const error = runsQuery.isError ? describeError(runsQuery.error) : null
   const perfRuns = useMemo(
@@ -238,7 +233,7 @@ function ScopedPerfPage() {
       <PageHeading
         title="性能测试"
         description="性能指标与门禁结论：阈值由后端评估，页面只做展示"
-        actions={<PrimaryAction label="新建任务" icon="plus" onClick={() => setWizardOpen(true)} />}
+        actions={<PrimaryAction label="运行性能测试" icon="play" onClick={() => setWizardOpen(true)} />}
       />
       <ContextBar
         scope={targetScope}
@@ -366,8 +361,8 @@ function ScopedPerfPage() {
                 description={runsEmptyCopy.description}
                 actions={
                   planned ? null : (
-                    <Link className="btn" to="/tasks">
-                      前往任务中心发起运行
+                    <Link className="btn" to={{ pathname: '/execution', search: contextSearch(search).toString() }}>
+                      前往执行中心
                     </Link>
                   )
                 }
@@ -379,22 +374,14 @@ function ScopedPerfPage() {
               rows={perfRuns}
               rowKey={(run) => run.id}
               ariaLabel="性能运行"
-              onRowClick={openTaskOfRun}
+              onRowClick={openRun}
               footer={<span>共 {perfRuns.length} 条性能 / 联动运行</span>}
             />
           )}
         </Panel>
       </div>
 
-      <TaskWizard
-        initialModule="perf"
-        initialApplicationId={appId ?? undefined}
-        open={wizardOpen}
-        onClose={() => setWizardOpen(false)}
-        onCreated={handleCreated}
-        initialPlatform={targetScope === 'all' ? 'android' : (targetScope as Platform)}
-      />
-      <RunDrawer key={activeRunId} open={Boolean(activeRunId)} runId={activeRunId} onClose={() => setActiveRunId(null)} />
+      {wizardOpen ? <QuickRun initialType="perf" onClose={() => setWizardOpen(false)} /> : null}
     </>
   )
 }

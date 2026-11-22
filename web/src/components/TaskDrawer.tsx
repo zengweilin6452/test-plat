@@ -1,30 +1,15 @@
-/**
- * 任务详情抽屉（原型 taskDetail L226）。
- *
- * 三段内容：
- * 1. 最新修订摘要 —— 任务行自带的最新修订（test_type / readiness / revision_id）+ 修订接口里的同号修订详情；
- * 2. 修订历史时间线 —— GET /api/v1/tasks/{id}/revisions，按修订号倒序；
- * 3. 就绪状态与「验证任务」—— POST /api/v1/tasks/{id}/validate，
- *    422 readiness_incomplete 时把 details 里的缺失项原样列出（不自行推导、不伪造通过）；
- * 4. 绑定构建与套件版本 —— PATCH /api/v1/tasks/{id}（lock_version 做 CAS），
- *    补齐后端验证要求的 build_id / suite_version_id，之后才能验证与首次启动运行。
- *
- * 硬约束：
- * - outcome 为 null 时绝不显示「已通过 / 未通过」，只显示生命周期 / 就绪态；
- * - 后端接口读取失败时显示 Notice + 错误码，页面不崩；
- * - 缺失字段显示破折号，不显示 0。
- */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { describeError } from '../api/client'
 import {
-  createRun,
+  executeTask,
   fetchBuilds,
+  fetchResources,
   fetchSuiteVersions,
   fetchSuites,
   fetchTaskRevisions,
   patchTask,
-  validateTask,
 } from '../api/endpoints'
 import { moduleName, TARGET_CATALOG } from '../constants'
 import { useEffectiveContext } from '../store/effectiveContext'
@@ -35,7 +20,6 @@ import type {
   TaskReadiness,
   TaskRecord,
   TaskRevisionRecord,
-  TaskValidateResponse,
 } from '../types'
 import { StatusBadge } from './Badge'
 import { Button } from './Button'
@@ -43,8 +27,9 @@ import { Drawer } from './Dialog'
 import { Empty } from './Empty'
 import { Notice } from './Notice'
 import { useToast } from './Toast'
-import { RunDrawer } from './RunDrawer'
-import { newRequestKey } from './TaskWizard'
+import { ExecutionError } from './ExecutionError'
+import { runLocation } from '../lib/navigation'
+import { newRequestKey } from './wizard/wizardModel'
 
 /** 后端可能返回 revisions 为数组或 { items } —— 两种都接住，缺失时返回空数组而不是假数据 */
 function readRevisions(payload: unknown): TaskRevisionRecord[] {
@@ -101,15 +86,17 @@ interface TaskDrawerProps {
 
 export function TaskDrawer({ open, task, onClose }: TaskDrawerProps) {
   const ctx = useEffectiveContext()
-  const [activeRunId, setActiveRunId] = useState<string | null>(null)
+  const { search } = useLocation()
+  const navigate = useNavigate()
+  const requestKey = useRef<string | null>(null)
   const queryClient = useQueryClient()
   const toast = useToast()
   const [validationError, setValidationError] = useState<ReturnType<typeof describeError> | null>(null)
-  const [lastValidated, setLastValidated] = useState<TaskValidateResponse | null>(null)
   // 绑定表单：套件选择驱动版本列表；构建默认取最新修订已绑定的值
   const [suiteId, setSuiteId] = useState('')
   const [suiteVersionId, setSuiteVersionId] = useState('')
   const [buildId, setBuildId] = useState('')
+  const [deviceId, setDeviceId] = useState('')
   // 抽屉拿到的 task 是列表快照：验证 / 绑定都会 bump lock_version，
   // 这里跟着响应更新，避免第二次保存拿着旧版本号撞 409 stale_version
   const [lockVersion, setLockVersion] = useState<number | null>(null)
@@ -119,10 +106,11 @@ export function TaskDrawer({ open, task, onClose }: TaskDrawerProps) {
   useEffect(() => {
     if (open) {
       setValidationError(null)
-      setLastValidated(null)
+      requestKey.current = null
       setSuiteId('')
       setSuiteVersionId('')
       setBuildId('')
+      setDeviceId('')
       setLockVersion(task?.lock_version ?? null)
       setReadinessOverride(null)
     }
@@ -144,10 +132,17 @@ export function TaskDrawer({ open, task, onClose }: TaskDrawerProps) {
   /** 最新修订：优先用修订接口的第 1 条；接口不可用时退回任务行字段（并明确标注来源） */
   const latestRevision = revisions[0] ?? null
   const readiness: TaskReadiness | null =
-    readinessOverride ?? lastValidated?.readiness ?? task?.readiness ?? null
+    readinessOverride ?? latestRevision?.readiness ?? task?.readiness ?? null
   const testType = latestRevision?.test_type ?? task?.test_type ?? null
   const boundBuildId = latestRevision?.build_id ?? null
   const boundSuiteVersionId = latestRevision?.suite_version_id ?? null
+  const projectId = ctx.applications.find(app => app.id === task?.application.id)?.project_id
+  const resources = useQuery({
+    queryKey: ['resources', 'saved-config', projectId],
+    queryFn: ({ signal }) => fetchResources('android', signal, projectId),
+    enabled: open && task?.platform === 'android' && Boolean(projectId),
+    retry: false,
+  })
 
   const buildsQuery = useQuery({
     queryKey: ['builds', task?.application.id, ctx.projectId],
@@ -179,33 +174,16 @@ export function TaskDrawer({ open, task, onClose }: TaskDrawerProps) {
   )
   const versions = versionsQuery.data?.items ?? []
 
-  const validate = useMutation({
-    mutationFn: (taskId: string) => validateTask(taskId),
-    onSuccess: (result) => {
-      setValidationError(null)
-      setLastValidated(result)
-      const nextLock = (result as { lock_version?: number }).lock_version
-      if (typeof nextLock === 'number') setLockVersion(nextLock)
-      toast.show('任务已通过验证：修订 readiness = validated', 'success')
-      // 列表与修订历史都要反映新状态
-      void queryClient.invalidateQueries({ queryKey: ['tasks'] })
-      void queryClient.invalidateQueries({ queryKey: ['task-revisions', task?.id] })
-    },
-    onError: (error) => {
-      setValidationError(describeError(error))
-    },
-  })
-
   // 补齐草稿的构建 / 套件版本绑定（CAS：lock_version）
   const bindMutation = useMutation({
     mutationFn: (body: { build_id?: string; suite_version_id?: string }) =>
       patchTask(task!.id, { lock_version: lockVersion ?? task!.lock_version, ...body }),
     onSuccess: (updated) => {
       setValidationError(null)
-      setLastValidated(null)
+      requestKey.current = null
       setReadinessOverride(updated?.readiness ?? 'draft')
       if (typeof updated?.lock_version === 'number') setLockVersion(updated.lock_version)
-      toast.show('已保存绑定，可执行验证。', 'success')
+      toast.show('已保存测试输入。', 'success')
       void queryClient.invalidateQueries({ queryKey: ['tasks'] })
       void queryClient.invalidateQueries({ queryKey: ['task-revisions', task?.id] })
     },
@@ -226,51 +204,30 @@ export function TaskDrawer({ open, task, onClose }: TaskDrawerProps) {
     (Boolean(suiteVersionId) && suiteVersionId !== (boundSuiteVersionId ?? ''))
 
   const runMutation = useMutation({
-    mutationFn: (revisionId: string) =>
-      createRun({
-        application_id: task!.application.id,
-        task_id: task!.id,
-        revision_id: revisionId,
-        platform: task!.platform,
-        request_key: newRequestKey(),
-      }),
-    onSuccess: (created) => {
-      toast.show('运行已发起：' + created.display_id, 'success')
-      setActiveRunId(created.id)
-      void queryClient.invalidateQueries({ queryKey: ['runs'] })
-      void queryClient.invalidateQueries({ queryKey: ['overview'] })
-      void queryClient.invalidateQueries({ queryKey: ['tasks'] })
+    mutationFn: (taskId: string) => {
+      requestKey.current ??= newRequestKey()
+      return executeTask(taskId, {
+        request_key: requestKey.current,
+        ...(deviceId ? { device: { resource_id: deviceId } } : {}),
+      })
     },
-    onError: (error) => {
-      const described = describeError(error)
-      toast.show('发起运行失败（' + described.code + '）：' + described.message, 'error')
+    onSuccess: (created) => {
+      requestKey.current = null
+      for (const key of ['runs', 'tasks', 'task-revisions', 'overview']) {
+        void queryClient.invalidateQueries({ queryKey: [key] })
+      }
+      onClose()
+      navigate(runLocation(search, created.id))
     },
   })
 
-  const missingItems = useMemo(
-    () => (validationError?.code === 'readiness_incomplete' ? readMissingItems(validationError.details) : []),
-    [validationError],
-  )
-
   const footer = task ? (
     <>
-      <Button onClick={onClose}>关闭</Button>
-      <Button
-        kind="primary"
-        icon="check"
-        onClick={() => validate.mutate(task.id)}
-        disabled={validate.isPending || readiness === 'validated' || runMutation.isPending}
-      >
-        {validate.isPending ? '验证中…' : readiness === 'validated' ? '已验证' : '验证任务'}
-      </Button>
-      {readiness === 'validated' && (lastValidated?.revision?.id ?? task.revision_id) ? (
-        <Button
-          kind="primary"
-          icon="play"
-          disabled={runMutation.isPending}
-          onClick={() => runMutation.mutate((lastValidated?.revision?.id ?? task.revision_id)!)}
-        >
-          {runMutation.isPending ? '发起中…' : '启动运行'}
+      <Button disabled={runMutation.isPending || bindMutation.isPending} onClick={onClose}>关闭</Button>
+      {task.platform === 'android' ? (
+        <Button kind="primary" icon="play" disabled={runMutation.isPending || bindMutation.isPending || bindDirty}
+          onClick={() => runMutation.mutate(task.id)}>
+          {runMutation.isPending ? '正在检查并提交…' : '运行测试'}
         </Button>
       ) : null}
     </>
@@ -280,7 +237,7 @@ export function TaskDrawer({ open, task, onClose }: TaskDrawerProps) {
     <>
     <Drawer
       open={open && Boolean(task)}
-      onClose={onClose}
+      onClose={() => { if (!runMutation.isPending && !bindMutation.isPending) onClose() }}
       title={task ? task.name : '任务详情'}
       description={
         task
@@ -308,7 +265,7 @@ export function TaskDrawer({ open, task, onClose }: TaskDrawerProps) {
               <dd>
                 {task.run ? (
                   <>
-                    <StatusBadge status={displayStatus(task.run.state, task.run.outcome)} /> <Button size="small" onClick={() => setActiveRunId(task.run!.id)}>查看运行详情</Button>{' '}
+                     <StatusBadge status={displayStatus(task.run.state, task.run.outcome)} /> <Button size="small" onClick={() => { onClose(); navigate(runLocation(search, task.run!.id)) }}>查看运行详情</Button>{' '}
                     {task.run.outcome === null && task.run.state === 'completed' ? (
                       <span className="muted small">后端未给出结论</span>
                     ) : null}
@@ -320,72 +277,30 @@ export function TaskDrawer({ open, task, onClose }: TaskDrawerProps) {
               <dt>修订总数</dt>
               <dd>{task.revision_count}</dd>
             </dl>
-            <p className="muted small" style={{ marginTop: 8 }}>
-              配置就绪（readiness = validated）只说明输入已通过校验；设备就绪由执行资源页与运行时的租约决定，
-              两者任一不满足都不会真正开跑。
-            </p>
-
-            {validate.isPending ? (
-              <div className="mt">
-                <Notice tone="blue" icon="clock" title="正在验证任务">
-                  正在调用 POST /api/v1/tasks/{task.id}/validate
-                </Notice>
-              </div>
-            ) : null}
-
-            {validationError ? (
-              <div className="mt">
-                <Notice
-                  tone={validationError.code === 'readiness_incomplete' ? 'amber' : 'red'}
-                  title={
-                    (validationError.code === 'readiness_incomplete'
-                      ? '修订尚不可用（readiness_incomplete）'
-                      : '验证失败（' + validationError.code + '）')
-                  }
-                >
-                  <div>{validationError.message}</div>
-                  {missingItems.length > 0 ? (
-                    <>
-                      <div style={{ marginTop: 6 }}>后端给出的缺失项：</div>
-                      <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
-                        {missingItems.map((item) => (
-                          <li key={item}>{item}</li>
-                        ))}
-                      </ul>
-                    </>
-                  ) : validationError.code === 'readiness_incomplete' ? (
-                    <div className="small" style={{ marginTop: 6 }}>
-                      后端未在 details 中给出缺失项明细。
-                    </div>
-                  ) : null}
-                  {validationError.code === 'HTTP_404' || validationError.code === 'not_found' ? (
-                    <div className="small" style={{ marginTop: 6 }}>
-                      验证接口可能尚未上线（404）或该任务不存在，请与后端确认。
-                    </div>
-                  ) : null}
-                  {validationError.requestId ? (
-                    <div className="small muted" style={{ marginTop: 6 }}>
-                      请求号 {validationError.requestId}
-                    </div>
-                  ) : null}
-                </Notice>
-              </div>
-            ) : null}
-
-            {lastValidated && !validationError ? (
-              <div className="mt">
-                <Notice tone="green" title="验证通过">
-                  修订 readiness = {READINESS_LABEL[lastValidated.readiness] ?? lastValidated.readiness}
-                  {lastValidated.revision?.id ? `（revision ${lastValidated.revision.id}）` : ''}
-                </Notice>
-              </div>
-            ) : null}
+            {task.platform === 'android' ? <label className="field mt">
+              <span className="field-label">执行设备</span>
+              <select value={deviceId} disabled={runMutation.isPending} onChange={event => {
+                setDeviceId(event.target.value)
+                requestKey.current = null
+                runMutation.reset()
+              }}>
+                <option value="">使用配置中的设备</option>
+                {(resources.data?.items ?? []).map(device => <option key={device.id} value={device.id} disabled={device.status !== 'ready'}>
+                  {device.name}{device.busy ? ' · 占用中，可排队' : device.status !== 'ready' ? ' · 不可用' : ''}
+                </option>)}
+              </select>
+            </label> : null}
+            {resources.isError ? <ExecutionError title="设备列表读取失败" error={resources.error} /> : null}
+            {runMutation.isError ? <ExecutionError error={runMutation.error} /> : null}
+            {validationError ? <Notice tone="red" title={'保存失败（' + validationError.code + '）'}>
+              {validationError.message}
+            </Notice> : null}
           </div>
 
           <div className="drawer-section">
             <h3>绑定构建与套件版本</h3>
             <p className="muted small">
-              验证要求修订同时绑定构建与套件版本；保存会追加一条新的 draft 修订，需要重新验证。
+              运行使用已保存的构建与套件版本。
             </p>
             <dl className="summary-dl">
               <dt>当前绑定</dt>
@@ -574,7 +489,6 @@ export function TaskDrawer({ open, task, onClose }: TaskDrawerProps) {
         </>
       )}
     </Drawer>
-    <RunDrawer key={activeRunId} open={Boolean(activeRunId)} runId={activeRunId} onClose={() => setActiveRunId(null)} />
     </>
   )
 }

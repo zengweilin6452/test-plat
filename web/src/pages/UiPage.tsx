@@ -2,20 +2,18 @@
  * UI 自动化（原型 #ui / L188 起）。
  *
  * 数据源：
- *  - 执行记录：GET /api/v1/runs 里 test_type='ui' 的运行
  *  - 调试 / 模板：平台代理到活动调试会话的 vendor viewer（见 DebugDrawer / TemplateLibrary）
  *  - 套件：GET /api/v1/suites?test_type=ui；用例：GET /api/v1/suites/{id}/versions 里
  *    最新版本的 manifest.cases（schema 没有 cases 表，清单就存在 jsonb 里）
  * 硬约束：断言结果与失败现场都来自后端，接口未接入时只显示空态。
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { describeError } from '../api/client'
 import {
   fetchResources,
   fetchApplications,
-  fetchRuns,
   fetchSuiteVersions,
   fetchSuites,
 } from '../api/endpoints'
@@ -28,7 +26,6 @@ import type {
 import { SuiteRegistration } from '../components/InputRegistration'
 import { TemplateLibrary } from '../components/TemplateLibrary'
 import { DebugDrawer, type DebugTarget } from '../components/DebugDrawer'
-import { StatusBadge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { LinkButton } from '../components/Button'
 import { PageHeading, Panel, PanelHead } from '../components/Card'
@@ -36,24 +33,22 @@ import { ContextBar, PlannedNotice, PrimaryAction, Toolbar } from '../components
 import { Empty } from '../components/Empty'
 import { Notice } from '../components/Notice'
 import { Table, type Column } from '../components/Table'
-import { RunDrawer } from '../components/RunDrawer'
-import { TaskWizard } from '../components/TaskWizard'
-import { useToast } from '../components/Toast'
-import { Tabs, type TabItem } from '../components/Tabs'
+import { QuickRun } from '../components/QuickRun'
+import type { TabItem } from '../components/Tabs'
 import { MODULE_NAMES, TARGET_CATALOG, isImplementedPlatform } from '../constants'
-import { displayStatus } from '../lib/display'
 import { DASH, fmtDateTime } from '../lib/fmt'
-import { pagePhase, type PagePhase } from '../lib/pageState'
+import type { PagePhase } from '../lib/pageState'
 import { useDebugHandoff } from '../store/debugHandoff'
 import { useEffectiveContext } from '../store/effectiveContext'
 import type { ApplicationRecord } from '../types'
 import { useTargetScope } from '../store/scope'
-import type { CreateTaskResponse, Platform, RunRecord, TargetScope } from '../types'
+import type { Platform, TargetScope } from '../types'
 
-type UiTab = 'runs' | 'suites' | 'cases' | 'debug' | 'templates'
+type UiTab = 'suites' | 'cases' | 'debug' | 'templates'
 
 const TABS: TabItem<UiTab>[] = [
   { value: 'suites', label: '测试套件' },
+  { value: 'cases', label: '测试用例' },
   { value: 'debug', label: '设备调试' },
   // F6：与调试模式按钮「图像框选」区分开——这个页签是跨会话的模板清单
   { value: 'templates', label: '模板库' },
@@ -120,8 +115,10 @@ export function uiRunsEmptyCopy(
   }
 }
 
-export function UiPage() {
+export function UiPage({ mode = 'suites' }: { mode?: 'suites' | 'debug' | 'templates' }) {
   const { targetScope, setTargetScope } = useTargetScope()
+  const navigate = useNavigate()
+  const { search } = useLocation()
   // 工单 19：工作区携带应用身份；过滤与提交都锚定这个应用（AC-APP-01）
   const ctx = useEffectiveContext()
   const appId = ctx.appId
@@ -131,21 +128,17 @@ export function UiPage() {
     retry: false,
   })
   const currentApp = (appsQuery.data?.items ?? []).find((app: ApplicationRecord) => app.id === appId) ?? null
-  const [tab, setTab] = useState<UiTab>('suites')
-  const [keyword, setKeyword] = useState('')
+  const [tab, setTab] = useState<UiTab>(mode)
   const [runSuite, setRunSuite] = useState<SuiteRecord | null>(null)
   const [wizardOpen, setWizardOpen] = useState(false)
-  const [activeRunId, setActiveRunId] = useState<string | null>(null)
   const [debugTarget, setDebugTarget] = useState<DebugTarget | null>(null)
   // 执行资源页「打开调试」跳转进来：落在调试标签并锚定该设备（消费即清空）
   const consumeHandoff = useDebugHandoff((state) => state.consume)
   useEffect(() => {
+    if (mode !== 'debug') return
     const pending = consumeHandoff()
-    if (pending) {
-      setDebugTarget(pending)
-      setTab('debug')
-    }
-  }, [consumeHandoff])
+    if (pending) setDebugTarget(pending)
+  }, [consumeHandoff, mode])
   // 保持调试工作区挂载，切换标签时保留当前会话。
   const [debugEngaged, setDebugEngaged] = useState(false)
   useEffect(() => {
@@ -159,41 +152,6 @@ export function UiPage() {
   const [versionNo, setVersionNo] = useState<number | null>(null)
   const planned = !isImplementedPlatform(targetScope)
   const queryClient = useQueryClient()
-  const toast = useToast()
-
-  const runsQuery = useQuery({
-    queryKey: ['runs', 'ui', targetScope, appId, ctx.projectId],
-    queryFn: ({ signal }) =>
-      fetchRuns(targetScope, 100, signal, { application_id: appId || undefined, project_id: ctx.projectId }),
-    retry: false,
-  })
-
-  function openTaskOfRun(run: RunRecord) { setActiveRunId(run.id) }
-
-  function handleCreated(created: CreateTaskResponse) {
-    toast.show('任务已创建：' + created.display_id + '（编号 ' + created.id + '）', 'success')
-    setWizardOpen(false)
-    void queryClient.invalidateQueries({ queryKey: ['tasks'] })
-    void queryClient.invalidateQueries({ queryKey: ['runs'] })
-  }
-
-  const error = runsQuery.isError ? describeError(runsQuery.error) : null
-  const uiRuns = useMemo(() => {
-    const all = (runsQuery.data?.items ?? []).filter((run) => run.test_type === 'ui')
-    const key = keyword.trim().toLowerCase()
-    if (!key) return all
-    return all.filter(
-      (run) =>
-        run.name.toLowerCase().includes(key) ||
-        run.display_id.toLowerCase().includes(key),
-    )
-  }, [runsQuery.data, keyword])
-  const runsPhase = pagePhase({
-    isLoading: runsQuery.isLoading,
-    isError: runsQuery.isError,
-    count: uiRuns.length,
-  })
-  const runsEmptyCopy = uiRunsEmptyCopy(runsPhase, planned)
 
   // ---- 调试 tab：ready 设备清单（与 DevicesPage 同源 /api/v1/resources）----
   const resourcesQuery = useQuery({
@@ -257,51 +215,6 @@ export function UiPage() {
   const copyNotice = activeVersion ? versionCopyNotice(activeVersion) : null
   const suitesError = suitesQuery.isError ? describeError(suitesQuery.error) : null
   const versionsError = versionsQuery.isError ? describeError(versionsQuery.error) : null
-
-  const columns: Column<RunRecord>[] = [
-    {
-      key: 'name',
-      header: '运行 / 编号',
-      render: (run) => (
-        <>
-          <span className="task-name">{run.name}</span>
-          <div className="task-sub">{run.display_id}</div>
-        </>
-      ),
-    },
-    {
-      key: 'platform',
-      header: '目标端',
-      render: (run) => (
-        <span className="module-pill">{TARGET_CATALOG[run.platform]?.label ?? run.platform}</span>
-      ),
-    },
-    {
-      key: 'status',
-      header: '状态',
-      render: (run) => <StatusBadge status={displayStatus(run.state, run.outcome)} />,
-    },
-    {
-      key: 'resource',
-      header: '资源',
-      render: (run) => <span className="muted small">{run.resource ?? '—'}</span>,
-    },
-    {
-      key: 'time',
-      header: '创建时间',
-      render: (run) => <span className="muted small">{fmtDateTime(run.created_at)}</span>,
-    },
-    {
-      key: 'action',
-      header: '操作',
-      align: 'right',
-      render: (run) => (
-        <LinkButton onClick={() => openTaskOfRun(run)}>
-          运行详情<span aria-hidden="true">›</span>
-        </LinkButton>
-      ),
-    },
-  ]
 
   /** 打开某个套件的用例（切到「用例」页签并重置版本到最新） */
   function openSuite(suite: SuiteRecord) {
@@ -417,15 +330,14 @@ export function UiPage() {
           <h1>设备调试 · 聚焦投屏</h1>
           <div className="flex">
             <Button size="small" onClick={() => setDebugFocus(false)}>展开检查</Button>
-            <PrimaryAction label="新建任务" icon="plus" onClick={() => { setRunSuite(null); setWizardOpen(true) }} />
           </div>
         </div>
       ) : (
         <>
           <PageHeading
-            title="UI 自动化"
-            description="用例、套件与执行记录：断言结果可追溯到报告与现场证据"
-            actions={<PrimaryAction label="新建任务" icon="plus" onClick={() => { setRunSuite(null); setWizardOpen(true) }} />}
+            title={mode === 'debug' ? '设备调试' : mode === 'templates' ? '图像模板库' : 'UI 套件与用例'}
+            description={mode === 'suites' ? '管理测试套件、固定代码版本和用例' : undefined}
+            actions={mode === 'suites' ? <PrimaryAction label="运行测试" icon="play" onClick={() => { setRunSuite(null); setWizardOpen(true) }} /> : undefined}
           />
           <ContextBar
             scope={targetScope}
@@ -441,22 +353,7 @@ export function UiPage() {
         </>
       )}
 
-      {!debugFocus ? (
-        <Tabs
-          items={TABS}
-          active={tab === 'cases' || tab === 'runs' ? 'suites' : tab}
-          onChange={setTab}
-          ariaLabel="UI 自动化视图"
-          action={
-            // 「查看执行记录」并入页签行，不再独占一整行竖向空间（审查 F2）
-            <Button size="small" onClick={() => setTab(tab === 'runs' ? 'suites' : 'runs')}>
-              {tab === 'runs' ? '返回测试套件' : '查看执行记录'}
-            </Button>
-          }
-        />
-      ) : null}
-
-      {currentApp && !debugFocus ? (
+      {currentApp && mode === 'suites' ? (
         <div className="mb">
           <Notice tone="blue" title={'当前工作区：' + currentApp.name}>
             运行与任务都锚定该应用（id {currentApp.id.slice(0, 8)}…）；清单已按此应用过滤。
@@ -467,64 +364,19 @@ export function UiPage() {
         </div>
       ) : null}
 
-      {error ? (
-        <div className="mb">
-          <Notice tone="red" title={'执行记录获取失败（' + error.code + '）'}>
-            {error.message}
-          </Notice>
-        </div>
-      ) : null}
-
       {tab === 'debug' ? null : (
         <Panel>
         <PanelHead
           title={TABS.find((item) => item.value === tab)?.label ?? ''}
           hint={
-            tab === 'runs'
-              ? '失败运行的现场证据（截图 / 日志 / 步骤断言）随报告提供'
-              : tab === 'templates'
+            tab === 'templates'
                   ? '跨会话管理图像模板与版本'
                   : tab === 'suites'
                     ? '套件来自 test_suites；用例数取自最新 discover 版本'
                     : '用例清单存在套件版本的 manifest 里，每次 discover 追加新版本'
           }
         />
-        {tab === 'runs' ? (
-          <>
-            <div style={{ padding: '0 var(--space-9)' }}>
-              <Toolbar search={keyword} onSearch={setKeyword}>
-                <span className="muted small">按运行名称或编号搜索</span>
-              </Toolbar>
-            </div>
-            {runsPhase === 'loading' ? (
-              <Empty loading title={runsEmptyCopy.title} description={runsEmptyCopy.description} />
-            ) : runsPhase === 'error' ? (
-              <Empty title={runsEmptyCopy.title} description={runsEmptyCopy.description} />
-            ) : uiRuns.length === 0 ? (
-              <Empty
-                icon="phone"
-                title={runsEmptyCopy.title}
-                description={runsEmptyCopy.description}
-                actions={
-                  planned ? null : (
-                    <Link className="btn" to="/tasks">
-                      前往任务中心发起运行
-                    </Link>
-                  )
-                }
-              />
-            ) : (
-              <Table
-                columns={columns}
-                rows={uiRuns}
-                rowKey={(run) => run.id}
-                ariaLabel="UI 自动化执行记录"
-                onRowClick={openTaskOfRun}
-                footer={<span>共 {uiRuns.length} 条 UI 运行 · 类型 {MODULE_NAMES.ui}</span>}
-              />
-            )}
-          </>
-        ) : tab === 'templates' ? (
+        {tab === 'templates' ? (
           <TemplateLibrary />
         ) : tab === 'suites' ? (
           <>
@@ -706,23 +558,17 @@ export function UiPage() {
               setDebugTarget(null)
               setDebugEngaged(false)
               setDebugFocus(false)
-              // 关闭会话后回到套件：停留在调试页签会立刻按 ready 设备重建会话
-              setTab('suites')
+              navigate({ pathname: '/devices', search })
             }}
           />
         </div>
       ) : null}
 
 
-      <TaskWizard
-        initialApplicationId={appId ?? undefined}
-        initialSuite={runSuite?.latest_version ? { applicationId: runSuite.application.id, suiteId: runSuite.id, suiteVersionId: runSuite.latest_version.id, platform: runSuite.application.platform as Platform, name: runSuite.name } : undefined}
-        open={wizardOpen}
+      {wizardOpen ? <QuickRun
+        initialSuite={runSuite?.latest_version ? { applicationId: runSuite.application.id, id: runSuite.id, versionId: runSuite.latest_version.id } : undefined}
         onClose={() => setWizardOpen(false)}
-        onCreated={handleCreated}
-        initialPlatform={targetScope === 'all' ? 'android' : (targetScope as Platform)}
-      />
-      <RunDrawer key={activeRunId} open={Boolean(activeRunId)} runId={activeRunId} onClose={() => setActiveRunId(null)} />
+      /> : null}
     </>
   )
 }

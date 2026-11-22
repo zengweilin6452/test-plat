@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { RunDrawer } from '../components/RunDrawer'
-import { TaskWizard } from '../components/TaskWizard'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { contextSearch, runLocation } from '../lib/navigation'
+import { QuickRun } from '../components/QuickRun'
 /**
  * 工作台（原型 #overview / L141–L185）。
  *
@@ -78,7 +78,7 @@ export function activeRunsCopy(phase: PagePhase): EmptyCopy {
   }
   return {
     title: '当前没有执行中的运行',
-    description: '排队、下发、执行与收尾中的运行会出现在这里；已完成的运行见任务中心。',
+    description: '排队、下发、执行与收尾中的运行会出现在这里；已完成的运行见执行中心。',
   }
 }
 
@@ -90,12 +90,15 @@ export function recentRunsCopy(phase: PagePhase): EmptyCopy {
   if (phase === 'error') {
     return { title: '运行记录暂不可用', description: '接口返回错误（见上方错误码），点「刷新」重试。' }
   }
-  return { title: '还没有运行记录', description: '提交第一个任务后，运行会出现在这里与任务中心。' }
+  return { title: '还没有运行记录', description: '提交第一次运行后，运行会出现在这里与执行中心。' }
 }
 
 export function OverviewPage() {
   const [wizardOpen, setWizardOpen] = useState(false)
-  const [activeRunId, setActiveRunId] = useState<string | null>(null)
+  const { search } = useLocation()
+  const navigate = useNavigate()
+  const reportSearch = contextSearch(search)
+  reportSearch.set('tab', 'reports')
   const { targetScope, setTargetScope } = useTargetScope()
   const ctx = useEffectiveContext()
 
@@ -137,13 +140,12 @@ export function OverviewPage() {
 
   return (
     <>
-      <RunDrawer key={activeRunId} open={Boolean(activeRunId)} runId={activeRunId} onClose={() => setActiveRunId(null)} />
-      <TaskWizard open={wizardOpen} onClose={() => setWizardOpen(false)} onCreated={() => { setWizardOpen(false); refresh() }} initialPlatform={targetScope === 'all' ? 'android' : targetScope} />
+      {wizardOpen ? <QuickRun onClose={() => setWizardOpen(false)} /> : null}
       <PageHeading
         title="工作台"
         description="统一管理 Web 与移动应用的测试、执行资源与结果证据。"
         actions={
-          <><Button onClick={refresh}>刷新概览</Button><Button kind="primary" icon="plus" onClick={() => setWizardOpen(true)}>新建测试任务</Button></>
+          <><Button onClick={refresh}>刷新概览</Button><Button kind="primary" icon="play" onClick={() => setWizardOpen(true)}>运行测试</Button></>
         }
       />
 
@@ -188,7 +190,7 @@ export function OverviewPage() {
           value={overview ? overview.needs_attention : null}
           foot={overview ? `未通过 ${overview.failed} + 未判定 ${overview.not_tested}` : '未通过 + 未判定'}
           extra={
-            <Link className="link-btn" to="/reports" aria-label="查看需要关注的报告">
+            <Link className="link-btn" to={{ pathname: '/execution', search: reportSearch.toString() }} aria-label="查看需要关注的报告">
               查看报告 ›
             </Link>
           }
@@ -228,7 +230,7 @@ export function OverviewPage() {
               {activeRuns.map((run) => (
                 <li key={run.id}>
                   <div className="between">
-                    <Button size="small" onClick={() => setActiveRunId(run.id)}>{run.name}</Button>
+                    <Button size="small" onClick={() => navigate(runLocation(search, run.id))}>{run.name}</Button>
                     <StatusBadge status={displayStatus(run.state, run.outcome)} />
                   </div>
                   <div className="task-sub">
@@ -270,7 +272,7 @@ export function OverviewPage() {
               {runs.slice(0, 6).map((run: RunRecord) => (
                 <li key={run.id}>
                   <div className="between">
-                    <Button size="small" onClick={() => setActiveRunId(run.id)}>{run.name}</Button>
+                    <Button size="small" onClick={() => navigate(runLocation(search, run.id))}>{run.name}</Button>
                     <StatusBadge status={displayStatus(run.state, run.outcome)} />
                   </div>
                   <div className="task-sub">

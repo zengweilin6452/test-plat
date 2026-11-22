@@ -2,11 +2,12 @@
  * 侧栏：统一品牌定义、真实工作空间名称、本机模式与全站导航。
  * 不再展示虚构团队、头像身份或研发阶段标签。
  */
-import { NavLink, useLocation } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { SCOPE_OPTIONS } from '../../constants'
 import { BRAND, usePlatform } from '../../store/platform'
 import { Icon } from '../Icon'
-import { NAV_GROUPS } from './navItems'
+import { contextSearch } from '../../lib/navigation'
+import { findNavSection, NAV_SECTIONS } from './navItems'
 import type { TargetScope } from '../../types'
 
 interface SidebarProps {
@@ -21,7 +22,8 @@ function scopeLabel(scope: TargetScope): string {
 }
 
 export function Sidebar({ scope, open, onNavigate }: SidebarProps) {
-  const { search } = useLocation()
+  const { pathname, search } = useLocation()
+  const section = findNavSection(pathname)
   const { workspace, capabilities, loading, error } = usePlatform()
 
   const workspaceName = loading
@@ -55,22 +57,20 @@ export function Sidebar({ scope, open, onNavigate }: SidebarProps) {
         </div>
       ) : null}
 
-      {NAV_GROUPS.map((group, index) => (
-        <div key={group.label ?? 'root-' + index}>
-          {group.label ? <div className="nav-label">{group.label}</div> : <div className="nav-label">概览</div>}
-          {group.items.map((item) => (
-            <NavLink
+      <nav aria-label="产品区域">
+          {NAV_SECTIONS.map((item) => (
+            <Link
               key={item.path}
-              to={{ pathname: item.path, search }}
-              className={({ isActive }) => 'nav-link' + (isActive ? ' active' : '')}
+              to={{ pathname: item.path, search: contextSearch(search).toString() }}
+              className={'nav-link' + (section === item ? ' active' : '')}
+              aria-current={section === item ? 'location' : undefined}
               onClick={onNavigate}
             >
               <Icon name={item.icon} size={18} />
               {item.label}
-            </NavLink>
+            </Link>
           ))}
-        </div>
-      ))}
+      </nav>
 
       <div className="sidebar-foot">
         <div className="scope-note">

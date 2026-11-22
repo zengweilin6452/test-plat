@@ -69,6 +69,7 @@ async def list_tasks(
     q: Annotated[str | None, Query()] = None,
     run_state: Annotated[str | None, Query()] = None,
     project_id: Annotated[str | None, Query()] = None,
+    saved_only: Annotated[bool, Query()] = False,
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, object]:
     """列表带每个任务最近一次运行与最新 revision 的测试类型。
@@ -105,6 +106,9 @@ async def list_tasks(
     """
     where: list[str] = []
     params: dict[str, object] = {}
+    if saved_only:
+        where.append("t.created_by <> :one_off_actor")
+        params["one_off_actor"] = task_service.ONE_OFF_ACTOR
     if test_type:
         where.append("rev.test_type = :test_type")
         params["test_type"] = test_type

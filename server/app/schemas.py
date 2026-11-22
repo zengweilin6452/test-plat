@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
@@ -244,6 +245,24 @@ class TaskCreateIn(BaseModel):
     #: 不传时回落到该项目下最早创建的 environment。
     environment_id: str | None = None
     config: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExecuteRunIn(TaskCreateIn):
+    """Submit a run and optionally keep its configuration for reuse."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    test_type: Literal["ui", "performance"]
+    request_key: UUID
+    save_configuration: bool = False
+
+
+class SavedConfigurationExecuteIn(BaseModel):
+    """Execute the latest saved configuration with optional device selection."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_key: UUID
+    device: dict[str, Any] | None = None
 
 
 class TaskPatchIn(BaseModel):

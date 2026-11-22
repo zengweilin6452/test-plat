@@ -18,9 +18,8 @@ import { NotFoundPage } from './pages/NotFoundPage'
 import { OnboardingPage } from './pages/OnboardingPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { PerfPage } from './pages/PerfPage'
-import { ReportsPage } from './pages/ReportsPage'
+import { ExecutionPage } from './pages/ExecutionPage'
 import { SettingsPage } from './pages/SettingsPage'
-import { TasksPage } from './pages/TasksPage'
 import { UiPage } from './pages/UiPage'
 
 export const ROUTES = [
@@ -29,8 +28,7 @@ export const ROUTES = [
   { path: '/ui', Page: UiPage },
   { path: '/perf', Page: PerfPage },
   { path: '/devices', Page: DevicesPage },
-  { path: '/tasks', Page: TasksPage },
-  { path: '/reports', Page: ReportsPage },
+  { path: '/execution', Page: ExecutionPage },
   { path: '/onboarding', Page: OnboardingPage },
   { path: '/help', Page: HelpPage },
   { path: '/settings', Page: SettingsPage },
@@ -40,6 +38,13 @@ export const ROUTES = [
   { path: '/integration', Page: IntegrationPage },
   { path: '/database', Page: DatabasePage },
 ] as const
+
+function LegacyExecution({ tab }: { tab: 'configs' | 'reports' }) {
+  const { search } = useLocation()
+  const params = new URLSearchParams(search)
+  params.set('tab', tab)
+  return <Navigate to={{ pathname: '/execution', search: params.toString() }} replace />
+}
 
 function InitialRoute() {
   const location = useLocation()
@@ -65,9 +70,13 @@ export function AppRoutes() {
       <ScrollToTop />
       <Routes>
         <Route path="/" element={<InitialRoute />} />
+        <Route path="/tasks" element={<LegacyExecution tab="configs" />} />
+        <Route path="/reports" element={<LegacyExecution tab="reports" />} />
         {ROUTES.map(({ path, Page }) => (
           <Route key={path} path={path} element={<Page />} />
         ))}
+        <Route path="/debug" element={<UiPage key="debug" mode="debug" />} />
+        <Route path="/templates" element={<UiPage key="templates" mode="templates" />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </>

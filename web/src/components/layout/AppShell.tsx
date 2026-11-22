@@ -3,10 +3,11 @@
  * 目标端 scope 从 URL 读取，切页时保持不变（由 NavLink 带上 search 实现）。
  */
 import { useEffect, useState, type ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useTargetScope } from '../../store/scope'
 import { ToastProvider } from '../Toast'
-import { findNavItem } from './navItems'
+import { contextSearch } from '../../lib/navigation'
+import { findNavItem, findNavSection } from './navItems'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 
@@ -15,6 +16,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { targetScope } = useTargetScope()
   const [menuOpen, setMenuOpen] = useState(false)
   const current = findNavItem(location.pathname)
+  const section = findNavSection(location.pathname)
 
   // 路由变化后自动收起移动端抽屉
   useEffect(() => {
@@ -31,7 +33,19 @@ export function AppShell({ children }: { children: ReactNode }) {
       />
       <div className="app">
         <Topbar current={current} onToggleMenu={() => setMenuOpen((open) => !open)} />
-        <main className="main">{children}</main>
+        <main className="main">
+          {section?.links.length ? (
+            <nav className="tabs mb" aria-label={section.label}>
+              {section.links.map(link => (
+                <NavLink key={link.path} to={{ pathname: link.path, search: contextSearch(location.search).toString() }}
+                  className={({ isActive }) => 'tab' + (isActive ? ' active' : '')}>
+                  {link.label}
+                </NavLink>
+              ))}
+            </nav>
+          ) : null}
+          {children}
+        </main>
       </div>
     </ToastProvider>
   )
