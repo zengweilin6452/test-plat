@@ -277,6 +277,10 @@ export function TaskDrawer({ open, task, onClose }: TaskDrawerProps) {
               <dt>修订总数</dt>
               <dd>{task.revision_count}</dd>
             </dl>
+            <p className="muted small" style={{ marginTop: 8 }}>
+              配置就绪（readiness = validated）只说明输入已通过校验；设备就绪由执行资源页与运行时的租约决定，
+              两者任一不满足都不会真正开跑。
+            </p>
             {task.platform === 'android' ? <label className="field mt">
               <span className="field-label">执行设备</span>
               <select value={deviceId} disabled={runMutation.isPending} onChange={event => {

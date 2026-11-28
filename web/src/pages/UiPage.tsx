@@ -37,7 +37,6 @@ import { QuickRun } from '../components/QuickRun'
 import type { TabItem } from '../components/Tabs'
 import { MODULE_NAMES, TARGET_CATALOG, isImplementedPlatform } from '../constants'
 import { DASH, fmtDateTime } from '../lib/fmt'
-import type { PagePhase } from '../lib/pageState'
 import { useDebugHandoff } from '../store/debugHandoff'
 import { useEffectiveContext } from '../store/effectiveContext'
 import type { ApplicationRecord } from '../types'
@@ -155,38 +154,6 @@ export function pickVersion(
 export function versionCopyNotice(version: SuiteVersionRecord): string | null {
   if (version.has_code_copy !== false) return null
   return '该版本未保留固定代码副本：执行会被阻断，请用「重新发现」创建带副本的新版本。'
-}
-
-/**
- * 「执行记录」页签的占位文案：加载中不能说「还没有 UI 自动化运行」，
- * 规划中的目标端（iOS/Web）也不是真实空态，而是执行能力未接入。
- */
-export function uiRunsEmptyCopy(
-  phase: PagePhase,
-  planned: boolean,
-): { title: string; description: string } {
-  if (phase === 'loading') {
-    return {
-      title: '正在加载 UI 执行记录',
-      description: '正在请求 GET /api/v1/runs；返回前不判断有没有运行。',
-    }
-  }
-  if (phase === 'error') {
-    return {
-      title: '执行记录暂不可用',
-      description: '接口返回错误（见上方错误码），请稍后重试或刷新页面。',
-    }
-  }
-  if (planned) {
-    return {
-      title: '该目标端尚未接入',
-      description: 'iOS / Web 目标端暂无执行能力，接入后按同一套接口开通；当前可切换目标端为 Android。',
-    }
-  }
-  return {
-    title: '还没有 UI 自动化运行',
-    description: '创建 UI 用例并提交运行后，执行记录会出现在这里。',
-  }
 }
 
 export function UiPage({ mode = 'suites' }: { mode?: 'suites' | 'debug' | 'templates' }) {

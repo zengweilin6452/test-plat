@@ -29,7 +29,6 @@ const { overviewFoot, passRateFoot, activeRunsCopy, recentRunsCopy } = require(
   path.join(SRC, 'pages', 'OverviewPage.tsx'),
 )
 const { reportsEmptyCopy } = require(path.join(SRC, 'pages', 'ReportsPage.tsx'))
-const { uiRunsEmptyCopy } = require(path.join(SRC, 'pages', 'UiPage.tsx'))
 const { perfAnalysisEmptyCopy, perfRunsEmptyCopy } = require(path.join(SRC, 'pages', 'PerfPage.tsx'))
 const { identityCheckNote } = require(path.join(SRC, 'components', 'InputRegistration.tsx'))
 const { copyExpression } = require(path.join(SRC, 'components', 'DebugDrawer.tsx'))
@@ -93,13 +92,7 @@ test('报告清单：加载中 / 无数据 / 筛选为空 / 失败四种文案�
   assert.match(reportsEmptyCopy('error', false).title, /暂不可用/)
 })
 
-test('UI 与性能页的运行清单：加载中与规划中目标端都不冒充真实空态', () => {
-  assert.match(uiRunsEmptyCopy('loading', false).title, /正在加载/)
-  assert.ok(!/还没有 UI/.test(uiRunsEmptyCopy('loading', false).title))
-  assert.match(uiRunsEmptyCopy('empty', false).title, /还没有 UI 自动化运行/)
-  assert.match(uiRunsEmptyCopy('empty', true).title, /尚未接入/)
-  assert.match(uiRunsEmptyCopy('error', false).title, /暂不可用/)
-
+test('性能页的运行清单：加载中与规划中目标端都不冒充真实空态', () => {
   assert.match(perfAnalysisEmptyCopy('loading', false).title, /正在加载/)
   assert.match(perfAnalysisEmptyCopy('empty', false).title, /还没有已完成的性能运行/)
   assert.match(perfAnalysisEmptyCopy('empty', true).title, /尚未接入/)
@@ -183,9 +176,13 @@ test('九个页面都按 isLoading 分支，不允许再出现「加载即空态
     const source = fs.readFileSync(path.join(SRC, 'pages', page + '.tsx'), 'utf8')
     assert.match(source, /isLoading|pagePhase/, page + ' 缺少加载态分支')
   }
-  // 已核实的四个缺陷页必须真的用 pagePhase 判阶段，而不是自己拼条件
-  for (const page of ['OverviewPage', 'ReportsPage', 'UiPage', 'PerfPage']) {
+  // 执行记录自 fdf753e 起统一在执行中心（ExecutionPage.RunHistory）；UiPage 不再渲染运行清单。
+  for (const page of ['OverviewPage', 'ReportsPage', 'PerfPage']) {
     const source = fs.readFileSync(path.join(SRC, 'pages', page + '.tsx'), 'utf8')
     assert.match(source, /pagePhase\(/, page + ' 必须用 pagePhase 统一判定加载/失败/空态')
   }
+  // 执行中心的运行历史直接读 react-query：必须先判 isLoading 再判空，不允许「加载即空态」。
+  const history = fs.readFileSync(path.join(SRC, 'pages', 'ExecutionPage.tsx'), 'utf8')
+  assert.match(history, /runs\.isLoading \? <Empty loading/, '运行历史缺少加载态分支')
+  assert.match(history, /runs\.isSuccess && !rows\.length/, '运行历史的空态必须以请求成功为前提')
 })

@@ -49,6 +49,7 @@ ERROR_CODES: frozenset[str] = frozenset(
         "identity_conflict",
         "object_archived",
         "archive_blocked",
+        "task_archived",
         # 任务 / 套件
         "task_not_ready",
         "readiness_incomplete",
@@ -73,6 +74,10 @@ ERROR_CODES: frozenset[str] = frozenset(
         "control_expired",
         "crop_not_verified",
         "schema_doc_missing",
+        # 调试会话：设备资源归属与清理
+        "resource_selection_mismatch",
+        "debug_session_resource_mismatch",
+        "debug_cleanup_pending",
         # 设备同步
         "adb_unavailable",
         "adb_probe_failed",
