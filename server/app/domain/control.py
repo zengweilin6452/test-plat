@@ -23,6 +23,9 @@ from pathlib import Path
 #: 环境变量：测试或外部部署可以显式指定，避免依赖 data/ 目录可写
 ENV_CONTROL_TOKEN = "TESTDOCK_CONTROL_TOKEN"
 
+#: 环境变量：调试路径允许用它覆盖控制面地址（外部部署把 API 放在代理后时用）
+ENV_CONTROL_URL = "TESTDOCK_CONTROL_URL"
+
 TOKEN_BYTES = 32
 
 
@@ -106,9 +109,32 @@ def resolve_token(state_token: str | None, path: Path | str) -> str:
     return current_token() or state_token or (read_token(path) or "")
 
 
+def control_endpoint(*, allow_env_override: bool) -> tuple[str, str]:
+    """控制面 (地址, 令牌) 的唯一取值入口。
+
+    地址两条路径的规则不同，用 allow_env_override 区分：
+    - 调试路径（routers.debug 建会话）读 TESTDOCK_CONTROL_URL：外部部署把 API
+      放在代理/非默认地址后时，用它告诉 runner 控制面在哪；
+    - 调度路径（scheduler -> dispatch_runner -> build_spec）与校验侧不读环境
+      变量，恒用本进程 internal 面 settings.host:port。
+    优先级始终是「调用方显式传入的地址 > 本函数结果」：build_spec 保留
+    ``control_url or ...`` 的短路写法，本函数只在没人传地址时兜底。
+
+    令牌走 resolve_token 唯一入口（进程内值 > 磁盘文件），与 /internal/*
+    的校验侧同源，保证 runner 拿到的令牌一定能通过校验。
+    """
+    from ..config import settings
+
+    override = os.environ.get(ENV_CONTROL_URL, "").strip() if allow_env_override else ""
+    url = override or ("http://%s:%d" % (settings.host, settings.port))
+    return url, resolve_token(None, settings.control_token_path)
+
+
 __all__ = [
     "ENV_CONTROL_TOKEN",
+    "ENV_CONTROL_URL",
     "TOKEN_BYTES",
+    "control_endpoint",
     "current_token",
     "ensure_token",
     "generate_token",

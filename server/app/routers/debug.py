@@ -651,9 +651,9 @@ async def create_debug_session(
     await session.commit()
 
     # spawn runner（viewer 模式）。控制面走 internal 协议（ready 上报端口）。
-    from ..routers.debug_runtime import get_control_url_and_token
+    from ..domain import control as control_mod
 
-    control_url, control_token = get_control_url_and_token()
+    control_url, control_token = control_mod.control_endpoint(allow_env_override=True)
     try:
         await spawn_mod.spawn_runner(
             run_id=session_id,

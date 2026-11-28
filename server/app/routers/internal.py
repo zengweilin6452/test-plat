@@ -51,16 +51,13 @@ def _heartbeat_bucket() -> int:
 
 
 def _expected_token(request: Request) -> str:
-    """校验侧令牌：与 spawn 侧共用 domain 层解析入口（进程内 > app.state > 文件）。
+    """校验侧令牌：与 spawn 侧共用 domain 层 control_endpoint 唯一入口。
 
-    两边都走 resolve_token 是硬要求 —— 各自回落会让 runner 拿到没人认的令牌。
+    两边走同一入口是硬要求 —— 各自回落会让 runner 拿到没人认的令牌。
+    令牌只取决于进程内登记值与磁盘文件；lifespan 把 app.state.control_token
+    与 set_current_token 登记成同一个值，所以不再读 request.app.state。
     """
-    from ..config import settings
-
-    return control_mod.resolve_token(
-        getattr(request.app.state, "control_token", None),
-        settings.control_token_path,
-    )
+    return control_mod.control_endpoint(allow_env_override=False)[1]
 
 
 def _coerce_token(raw: Any) -> int | None:

@@ -1,15 +1,16 @@
 """控制令牌一致性回归（P5 内部协议 / 调试会话）。
 
 背景（真机验收 2026-10-28 实测）：`python -m app.main` 启动时服务跑在 `__main__`
-模块里，而 `debug_runtime._current_app_state()` 里的 `from ..main import app` 会把
-`app.main` **再导入一次**，拿到一个没跑过 lifespan 的 app（state 为空），于是 spawn
-侧回落去读磁盘文件。`ensure_token` 每次启动都重新生成并落盘，所以只要本机还有
-第二个 API 进程（或文件被手工改过），runner 拿到的令牌就和 /internal/* 校验用的
-不一致 —— 调试会话建起来就 401 退出（state=closed, reason=runner_exit）。
+模块里，而旧实现里 `from ..main import app` 会把 `app.main` **再导入一次**，拿到
+一个没跑过 lifespan 的 app（state 为空），于是 spawn 侧回落去读磁盘文件。
+`ensure_token` 每次启动都重新生成并落盘，所以只要本机还有第二个 API 进程（或
+文件被手工改过），runner 拿到的令牌就和 /internal/* 校验用的不一致 —— 调试会话
+建起来就 401 退出（state=closed, reason=runner_exit）。现两侧统一走
+domain.control.control_endpoint / resolve_token，app.state 不再参与解析。
 
 三条口径：
 1. 进程内登记过令牌时，解析结果永远是它，不受磁盘文件影响；
-2. app.state 不可达（双导入）时，spawn 侧与校验侧解析出同一个值；
+2. spawn 侧与校验侧在同样条件下解析出同一个值；
 3. 端点级：POST /debug-sessions 交给 spawn 的令牌必须能通过 /internal/* 校验。
 """
 
@@ -57,12 +58,11 @@ def test_resolve_token_prefers_in_process_value(token_env):
     assert control_mod.resolve_token(None, token_env["path"]) == control_mod.read_token(token_env["path"])
 
 
-def test_runner_token_ignores_rotated_file(token_env, monkeypatch):
-    """spawn 侧：`from ..main import app` 拿到空 state 时，也不能去读文件。"""
-    from app.routers import debug_runtime
+def test_runner_token_ignores_rotated_file(token_env):
+    """spawn 侧：进程内登记过令牌时，也不能去读磁盘文件。"""
+    from app.domain import control as control_mod
 
-    monkeypatch.setattr(debug_runtime, "_current_app_state", lambda: types.SimpleNamespace())
-    _, token = debug_runtime.get_control_url_and_token()
+    _, token = control_mod.control_endpoint(allow_env_override=True)
     assert token == token_env["memory"]
 
 
@@ -76,8 +76,7 @@ def test_guard_resolves_same_token(token_env):
 
 @requires_db
 def test_spawn_token_passes_internal_guard(api_client, p3_project, monkeypatch, token_env):
-    """端点级：双导入 + 文件被轮换时，交给 runner 的令牌仍能通过 /internal/* 校验。"""
-    from app.routers import debug_runtime
+    """端点级：文件被轮换时，交给 runner 的令牌仍能通过 /internal/* 校验。"""
     from app.runner import spawn as spawn_mod
 
     captured: dict = {}
@@ -87,7 +86,6 @@ def test_spawn_token_passes_internal_guard(api_client, p3_project, monkeypatch, 
         return 4242
 
     monkeypatch.setattr(spawn_mod, "spawn_runner", _fake_spawn)
-    monkeypatch.setattr(debug_runtime, "_current_app_state", lambda: types.SimpleNamespace())
 
     serial = p3_project["resources"][0]["serial"]
     resp = api_client.post(

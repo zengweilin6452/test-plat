@@ -46,11 +46,8 @@ ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
     {
         # domain.gates 的门禁判定调用 vendor 报告适配：待把适配结果注入判定。
         ("domain/gates.py", "app.integrations.mobile_perf"),
-        # runner 反向调用路由模块里的控制凭证读取：待下沉到 services。
-        ("runner/dispatch_runner.py", "app.routers.debug_runtime"),
         # routers 反向读取 FastAPI 应用对象：待改为从路由注册信息派生。
         ("routers/workspace.py", "app.main"),
-        ("routers/debug_runtime.py", "app.main"),
     }
 )
 

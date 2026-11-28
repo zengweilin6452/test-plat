@@ -165,7 +165,10 @@ def build_spec(
         mode,
         "--run-id", str(run_id),
         "--artifacts-dir", str(artifacts_dir),
-        "--control-url", control_url or ("http://%s:%d" % (settings.host, settings.port)),
+        # 地址优先级：调用方显式传入 > control_endpoint 兜底（调度路径不读
+        # TESTDOCK_CONTROL_URL，那是调试路径的部署覆盖项）。
+        "--control-url",
+        control_url or control_mod.control_endpoint(allow_env_override=False)[0],
         "--fencing-token", str(lease.get("fencing_token") or 0),
     ]
     if serial:
