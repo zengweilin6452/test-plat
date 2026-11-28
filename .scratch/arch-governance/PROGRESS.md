@@ -114,11 +114,11 @@ import 循环 1 个：`domain.identity ⇄ services.builds`（**已治理**，�
 | 5 | `routers → main`：版本号提为 `config.APP_VERSION` 唯一来源 | SSOT / 分层 | 低 | 完成（`c2afe9e`） |
 | 6 | `domain.gates`：`build_report_view` 纯转发删除；`load_judge` 2 处经批准保留 | 分层 | 低 | 完成（`050a203`） |
 | 7 | 路由层 SQL 下沉到 domain / services（先 `runs.py`，29 处） | 分层 / 内聚 | 中高 | 待调查 |
-| 8 | 前端 `store/app.ts`、`store/project.ts` 与 `effectiveContext` 的重复 key 归一 | SSOT | 中 | 待做 |
-| 9 | `types.ts` 与 `api/types.ts` 去重 | SSOT | 中 | 待调查 |
-| 10 | `store/debugHandoff` 的 `DebugTarget` 类型移出组件 | 分层 | 低 | 待做 |
+| 8 | 前端 `store/app.ts`、`store/project.ts` 是死代码（被 `effectiveContext` 取代后未删），删除 | 删除 | 低 | 任务书 02 |
+| 9 | `types.ts` 与 `api/types.ts` 去重 | SSOT | — | **已核实不是重复（同名导出 0），关闭** |
+| 10 | `store/debugHandoff` 的 `DebugTarget` 类型移到 store 与组件共同的下层（`lib/`） | 分层 | 低 | 任务书 02 |
 | 11 | `DebugDrawer.tsx` 拆分（2355 行） | 内聚 | 中 | 待调查 |
-| 12 | 前端分层方向守卫（沿用后端 AST 守卫模式） | 防回归 | 低 | 待做 |
+| 12 | 前端分层方向守卫（沿用后端 AST 守卫模式） | 防回归 | 低 | 任务书 02 |
 | 13 | 加强 `test_control_url_literal_has_single_source`：现按行匹配 `%` 格式，f-string 拼地址抓不到 | 防回归 | 低 | 待做 |
 
 ## 分工（2026-11-28 用户调整）
@@ -130,6 +130,21 @@ import 循环 1 个：`domain.identity ⇄ services.builds`（**已治理**，�
 | --- | --- | --- |
 | `task-brief-01.md` | 任务 3–6（清空 `ALLOWED_UPWARD`） | 执行 Agent 完成（5 个 commit，`ee1c9e6`..`056d2f1`） |
 | `acceptance-checklist-01.md` | 任务书 01 的验收抽查（执行者不可见） | 验收通过（2026-11-28） |
+| `task-brief-02.md` | 任务 8、9、12（前端死文件、共享契约、分层守卫） | 待执行 |
+| `acceptance-checklist-02.md` | 任务书 02 的验收抽查（执行者不可见） | 待验收 |
+
+### 任务书 02 调研结论（2026-11-28，本会话在仓库外的临时副本上端到端验证）
+
+| 候选 | 结论 | 证据 |
+| --- | --- | --- |
+| `store/app.ts`、`store/project.ts` | 死代码，零外部引用 | 导出符号在产品代码与测试中零引用；删后 typecheck 通过、101 测试通过 |
+| UUID 校验 | 3 份正则、1 个别名 | 2 份随死文件消失；别名 `isValidContextId` 零引用 |
+| `store/debugHandoff` → `components/DebugDrawer` | 反向依赖成立 | 只为取 `DebugTarget` 类型；该类型真正定义在 `components/debug/debugModel.ts` |
+| `types.ts` 与 `api/types.ts` | **不是重复**：同名导出 51 vs 38，重叠 0 | 用户裁决：不动，任务 9 关闭 |
+| 前端分层 | 当前恰好 1 处违规，规则零误伤 | 守卫在未修复代码上红并准确指出 `debugHandoff.ts:6`；修复后绿 |
+
+完整方案在副本上验证：typecheck 通过、103 测试通过（101 + 守卫 2）、分层违规 0。
+`DebugTarget` 放在 `lib/debugTarget.ts`：store 与 components 都依赖它，而 store 不能依赖 components。
 
 任务书 01 的起点提交写的是 `19bd0cb`；之后本分支只增加了文档提交（`e4acc5c` 至 `6491503`），
 `server/` 内容未变，任务 0 的命令输出核验不受影响。
