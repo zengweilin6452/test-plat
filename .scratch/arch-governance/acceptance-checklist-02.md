@@ -42,6 +42,13 @@
 - `git diff cc79339 HEAD -- web/package.json web/package-lock.json` 必须为空（不新增依赖）。
 - 所有改动文件 CRLF 计数为 0。
 
+## 暗卷 8：执行顺序与守卫的两段证据
+- 进度文件应为 `.scratch/arch-governance/executor-PROGRESS-02.md`，里面须贴两段守卫输出：
+  改类型依赖之前红（指出 `store\debugHandoff.ts:6`），之后绿。缺任一段 → 由暗卷 5 亲手补证。
+- commit 顺序应为：删死文件 → 加守卫 → 改类型依赖（共 3 个，可多出仅含文档的提交）。
+  实测中间态：删死文件后 `web/src` 下 70 个文件，守卫红且行号仍是第 6 行（删文件不影响该行号）。
+- 完成态应为 71 个文件（70 + `lib/debugTarget.ts`）、18 个测试文件。
+
 ## 暗卷 7：合并风险提示（不在本单修，只报告）
 - 主检出有未提交改动触及 `web/src/pages/UiPage.tsx`、`web/tests/page-states.test.cjs` 等。
   本单也改了 `UiPage.tsx` 的 import 行。合并时该文件可能冲突——记入报告，不要求执行者处理。
