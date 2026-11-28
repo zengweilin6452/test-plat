@@ -167,6 +167,29 @@ import 循环 1 个：`domain.identity ⇄ services.builds`（**已治理**，�
 （9，核实不是重复），调研后不立项 2 项（7 路由层 SQL 下沉、11 `DebugDrawer` 拆分）。
 没有可安全实施的进一步改进。
 
+### 合并方案（2026-11-28 用户选定：先存 WIP 再快进）
+
+治理分支是 `master`（`14fa226`）的直接后代，22 个提交，可纯快进。主检出有 9 个改动 + 1 个新文件，
+其中 6 个与本分支不重叠；重叠 3 个。
+
+| 文件 | 主检出改动 | 本分支改动 | 位置关系 |
+| --- | --- | --- | --- |
+| `web/src/components/DebugDrawer.tsx` | +12/−4（设备加载/失败态） | +1/−2（类型导入位置） | 第 205 行起 vs 第 64–99 行，相距远 |
+| `web/src/pages/UiPage.tsx` | +2/−0（传 props） | +2/−34（删死代码） | 第 648 行 vs 第 160–190 行，相距远 |
+| `web/tests/page-states.test.cjs` | +308/−26 | +7/−10 | **真冲突** |
+
+`page-states.test.cjs` 的冲突性质：主检出版本仍从 `UiPage` 导入本分支已删除的 `uiRunsEmptyCopy`，
+也没有本分支新增的 ExecutionPage 守卫；但它新增的两个测试不依赖 `uiRunsEmptyCopy`，可保留。
+
+步骤：
+1. 主检出的在途改动提交到 `wip/ui-device-loading-states`（不留在 master）。
+2. `master` 快进到 `worktree-arch-governance`。
+3. 之后合并 wip 分支时，`page-states.test.cjs` 的取舍：
+   - 保留本分支的：不含 `uiRunsEmptyCopy` 的导入、只测性能页的运行清单测试、ExecutionPage 守卫；
+   - 采用 wip 的：`UiPage 调试页在设备加载、读取失败与真实无设备时分别呈现`、
+     `配置有效与执行设备当前不可用在任务详情中分别呈现`；
+   - 丢弃 wip 里调用 `uiRunsEmptyCopy` 的那条主断言块（该函数与 UiPage 的运行清单同时被移除）。
+
 **未做、留给后续决定的事项：**
 - 路由层 SQL 下沉：如要推进，应从幂等查询那 1 组 3 处逐字相同的 SQL 入手，而不是整体搬迁大函数。
 - `DebugDrawer.tsx` 拆分：需先补 WebSocket 重连与手动关闭时序的测试，否则拆分无法验证。
