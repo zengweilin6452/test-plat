@@ -129,6 +129,7 @@ export function AppsPage() {
   const all = appsQuery.data?.items ?? []
   const rows = all.filter((app) => targetScope === 'all' || app.platform === targetScope)
   const error = appsQuery.isError ? describeError(appsQuery.error) : null
+  const projectError = projectsQuery.isError ? describeError(projectsQuery.error) : null
   const scopeLabel = SCOPE_OPTIONS.find((option) => option.value === targetScope)?.label ?? '全部目标端'
 
   function submitProject(event: FormEvent) {
@@ -326,7 +327,11 @@ export function AppsPage() {
 
       <Panel className="mb">
         <PanelHead title="项目" hint="归档项目下应用不可开展新业务；项目恢复不复活单独归档的应用" />
-        {projectsQuery.isLoading ? (
+        {projectError ? (
+          <Notice tone="red" title={'项目清单获取失败（' + projectError.code + '）'}>
+            {projectError.message}
+          </Notice>
+        ) : projectsQuery.isLoading ? (
           <Empty loading icon="layers" title="正在加载项目清单" description="正在请求 /api/v1/projects；返回前不确定是否已有项目。" />
         ) : (projectsQuery.data?.items.length ?? 0) === 0 && !showArchived ? (
           <Empty

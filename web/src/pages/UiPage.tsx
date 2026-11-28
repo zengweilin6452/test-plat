@@ -614,6 +614,8 @@ export function UiPage({ mode = 'suites' }: { mode?: 'suites' | 'debug' | 'templ
             open={debugEngaged || tab === 'debug'}
             target={debugTarget}
             devices={readyDevices}
+            devicesLoading={resourcesQuery.isLoading}
+            deviceListError={resourcesQuery.isError ? describeError(resourcesQuery.error) : null}
             onTargetChange={(target) => setDebugTarget(target)}
             focus={debugFocus}
             onFocusChange={setDebugFocus}

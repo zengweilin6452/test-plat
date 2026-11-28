@@ -16,7 +16,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { request, describeError } from '../api/client'
 import { createGateEvaluation, fetchAnalysis, fetchRuns } from '../api/endpoints'
 import { Badge, StatusBadge } from '../components/Badge'
@@ -43,7 +43,7 @@ import type {
   GateCheck,
   RunAnalysis,
 } from '../api/types'
-import type { RunOutcome, RunRecord } from '../types'
+import type { RunOutcome, RunRecord, RunsResponse } from '../types'
 
 /** 指标口径展示名；未登记的 key 原样显示，不猜单位 */
 const METRIC_LABELS: Record<string, string> = {
@@ -74,6 +74,37 @@ const METRIC_LABELS: Record<string, string> = {
 }
 
 const OP_TEXT: Record<string, string> = { lt: '<', le: '≤', gt: '>', ge: '≥' }
+const RUN_PAGE_SIZE = 50
+
+export function mergePerformancePages(...groups: (RunsResponse[] | undefined)[]): RunRecord[] {
+  const byId = new Map<string, RunRecord>()
+  for (const pages of groups) {
+    for (const page of pages ?? []) {
+      for (const run of page.items) byId.set(run.id, run)
+    }
+  }
+  const displayNo = (run: RunRecord) => Number(/^RUN-(\d+)$/.exec(run.display_id)?.[1] ?? 0)
+  return Array.from(byId.values()).sort((a, b) =>
+    Date.parse(b.created_at) - Date.parse(a.created_at) || displayNo(b) - displayNo(a))
+}
+
+function useRunTypePages(testType: 'performance' | 'joint', completedOnly: boolean) {
+  const ctx = useEffectiveContext()
+  const { targetScope } = useTargetScope()
+  return useInfiniteQuery({
+    queryKey: ['runs', 'perf-pages', targetScope, ctx.projectId, ctx.appId, testType, completedOnly],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ signal, pageParam }) => fetchRuns(targetScope, RUN_PAGE_SIZE, signal, {
+      application_id: ctx.appId ?? undefined,
+      project_id: ctx.projectId,
+      test_type: testType,
+      state: completedOnly ? 'completed' : undefined,
+      cursor: pageParam,
+    }),
+    getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
+    retry: false,
+  })
+}
 
 function metricLabel(key: string): string {
   return METRIC_LABELS[key] ?? key
@@ -115,36 +146,48 @@ function ScopedPerfPage() {
   const queryClient = useQueryClient()
   const toast = useToast()
 
-  const runsQuery = useQuery({
-    queryKey: ['runs', 'perf', targetScope, appId, ctx.projectId],
-    queryFn: ({ signal }) => fetchRuns(targetScope, 100, signal, { application_id: appId || undefined, project_id: ctx.projectId }),
-    retry: false,
-  })
+  const performancePages = useRunTypePages('performance', false)
+  const jointPages = useRunTypePages('joint', false)
+  const completedPerformancePages = useRunTypePages('performance', true)
+  const completedJointPages = useRunTypePages('joint', true)
 
   function openRun(run: RunRecord) { navigate(runLocation(search, run.id)) }
 
-  const error = runsQuery.isError ? describeError(runsQuery.error) : null
+  const runsError = performancePages.isError || jointPages.isError
+  const finishedError = completedPerformancePages.isError || completedJointPages.isError
+  const error = runsError || finishedError
+    ? describeError(performancePages.error ?? jointPages.error ?? completedPerformancePages.error ?? completedJointPages.error)
+    : null
   const perfRuns = useMemo(
-    () =>
-      (runsQuery.data?.items ?? []).filter(
-        (run) => isPerformanceType(run.test_type) || run.test_type === 'joint',
-      ),
-    [runsQuery.data],
+    () => mergePerformancePages(performancePages.data?.pages, jointPages.data?.pages),
+    [performancePages.data?.pages, jointPages.data?.pages],
   )
-
-  // 默认分析第一条已结束的运行；换了运行就回到原始判定
-  const finishedRuns = perfRuns.filter((run) => run.state === 'completed')
-  // 加载 ≠ 空：两个区块各自按 runs 查询的阶段渲染
+  const finishedRuns = useMemo(
+    () => mergePerformancePages(completedPerformancePages.data?.pages, completedJointPages.data?.pages),
+    [completedPerformancePages.data?.pages, completedJointPages.data?.pages],
+  )
   const runsPhase = pagePhase({
-    isLoading: runsQuery.isLoading,
-    isError: runsQuery.isError,
+    isLoading: performancePages.isLoading || jointPages.isLoading,
+    isError: runsError,
     count: perfRuns.length,
   })
   const finishedPhase = pagePhase({
-    isLoading: runsQuery.isLoading,
-    isError: runsQuery.isError,
+    isLoading: completedPerformancePages.isLoading || completedJointPages.isLoading,
+    isError: finishedError,
     count: finishedRuns.length,
   })
+  const hasMoreRuns = performancePages.hasNextPage || jointPages.hasNextPage
+  const hasMoreFinished = completedPerformancePages.hasNextPage || completedJointPages.hasNextPage
+  const loadingMoreRuns = performancePages.isFetchingNextPage || jointPages.isFetchingNextPage
+  const loadingMoreFinished = completedPerformancePages.isFetchingNextPage || completedJointPages.isFetchingNextPage
+  function loadMoreRuns() {
+    if (performancePages.hasNextPage) void performancePages.fetchNextPage()
+    if (jointPages.hasNextPage) void jointPages.fetchNextPage()
+  }
+  function loadMoreFinished() {
+    if (completedPerformancePages.hasNextPage) void completedPerformancePages.fetchNextPage()
+    if (completedJointPages.hasNextPage) void completedJointPages.fetchNextPage()
+  }
   const analysisEmptyCopy = perfAnalysisEmptyCopy(finishedPhase, planned)
   const runsEmptyCopy = perfRunsEmptyCopy(runsPhase, planned)
   const currentRunId = selectedRunId ?? finishedRuns[0]?.id ?? null
@@ -152,6 +195,7 @@ function ScopedPerfPage() {
     setEvaluationId(null)
     setBaselineRunId('')
   }, [currentRunId])
+  useEffect(() => { setSelectedRunId(null) }, [targetScope])
 
   const analysisQuery = useQuery({
     queryKey: ['analysis', currentRunId, evaluationId],
@@ -306,6 +350,11 @@ function ScopedPerfPage() {
                   </option>
                 ))}
               </select>
+              {hasMoreFinished ? (
+                <Button size="small" disabled={loadingMoreFinished} onClick={loadMoreFinished}>
+                  {loadingMoreFinished ? '正在加载…' : '加载更多已完成运行'}
+                </Button>
+              ) : null}
               {analysis?.context?.device_profile ? (
                 <Badge tone="gray">{analysis.context.device_profile}</Badge>
               ) : null}
@@ -375,7 +424,14 @@ function ScopedPerfPage() {
               rowKey={(run) => run.id}
               ariaLabel="性能运行"
               onRowClick={openRun}
-              footer={<span>共 {perfRuns.length} 条性能 / 联动运行</span>}
+              footer={<div className="flex">
+                <span>共 {perfRuns.length} 条性能 / 联动运行</span>
+                {hasMoreRuns ? (
+                  <Button size="small" disabled={loadingMoreRuns} onClick={loadMoreRuns}>
+                    {loadingMoreRuns ? '正在加载…' : '加载更多性能运行'}
+                  </Button>
+                ) : null}
+              </div>}
             />
           )}
         </Panel>

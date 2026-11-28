@@ -11,6 +11,8 @@ const test = require('node:test')
 const ts = require('typescript')
 const React = require('react')
 const { renderToStaticMarkup } = require('react-dom/server')
+const { QueryClient, QueryClientProvider } = require('@tanstack/react-query')
+const { MemoryRouter } = require('react-router-dom')
 for (const extension of ['.ts', '.tsx']) {
   require.extensions[extension] = (module, filename) => {
     const { outputText } = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
@@ -30,8 +32,21 @@ const { overviewFoot, passRateFoot, activeRunsCopy, recentRunsCopy } = require(
 )
 const { reportsEmptyCopy } = require(path.join(SRC, 'pages', 'ReportsPage.tsx'))
 const { perfAnalysisEmptyCopy, perfRunsEmptyCopy } = require(path.join(SRC, 'pages', 'PerfPage.tsx'))
+const { PlatformProvider } = require(path.join(SRC, 'store', 'platform.tsx'))
+const { OverviewPage } = require(path.join(SRC, 'pages', 'OverviewPage.tsx'))
+const { AppsPage } = require(path.join(SRC, 'pages', 'AppsPage.tsx'))
+const { UiPage } = require(path.join(SRC, 'pages', 'UiPage.tsx'))
+const { PerfPage } = require(path.join(SRC, 'pages', 'PerfPage.tsx'))
+const { DevicesPage } = require(path.join(SRC, 'pages', 'DevicesPage.tsx'))
+const { TasksPage } = require(path.join(SRC, 'pages', 'TasksPage.tsx'))
+const { ReportsPage } = require(path.join(SRC, 'pages', 'ReportsPage.tsx'))
+const { IntegrationPage } = require(path.join(SRC, 'pages', 'IntegrationPage.tsx'))
+const { DatabasePage } = require(path.join(SRC, 'pages', 'DatabasePage.tsx'))
 const { identityCheckNote } = require(path.join(SRC, 'components', 'InputRegistration.tsx'))
 const { copyExpression } = require(path.join(SRC, 'components', 'DebugDrawer.tsx'))
+const { TaskDrawer } = require(path.join(SRC, 'components', 'TaskDrawer.tsx'))
+const { ApiError } = require(path.join(SRC, 'api', 'client.ts'))
+const effectiveContext = require(path.join(SRC, 'store', 'effectiveContext.tsx'))
 
 function render(element) {
   return renderToStaticMarkup(element)
@@ -122,10 +137,56 @@ test('身份未学习 / 未判定 / 冲突各有说人话的下一步', () => {
   assert.match(identityCheckNote('match', 'confirmed'), /已固定/)
 })
 
-test('配置就绪与设备就绪在任务详情里分开说明', () => {
-  const source = fs.readFileSync(path.join(SRC, 'components', 'TaskDrawer.tsx'), 'utf8')
-  assert.match(source, /配置就绪/)
-  assert.match(source, /设备就绪/)
+test('配置有效与执行设备当前不可用在任务详情中分别呈现', () => {
+  const projectId = '11111111-1111-4111-8111-111111111111'
+  const appId = '22222222-2222-4222-8222-222222222222'
+  const taskId = '33333333-3333-4333-8333-333333333333'
+  const deviceId = '44444444-4444-4444-8444-444444444444'
+  const originalUseEffectiveContext = effectiveContext.useEffectiveContext
+  effectiveContext.useEffectiveContext = () => ({
+    projectId,
+    appId,
+    applications: [{ id: appId, name: '应用 A', project_id: projectId }],
+  })
+  try {
+    for (const readiness of ['validated', 'draft']) {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      client.setQueryData(['task-revisions', taskId], { items: [] })
+      client.setQueryData(['builds', appId, projectId], { items: [] })
+      client.setQueryData(['suites', 'ui', projectId], { items: [] })
+      client.setQueryData(['resources', 'saved-config', projectId], {
+        items: [{ id: deviceId, name: '离线测试机', platform: 'android', status: 'offline', busy: false }],
+      })
+      const task = {
+        id: taskId,
+        name: '配置详情测试',
+        test_type: 'ui',
+        platform: 'android',
+        readiness,
+        lifecycle: 'ready',
+        application: { id: appId, name: '应用 A' },
+        config: { package_name: 'com.example.app' },
+        revision_count: 1,
+        lock_version: 1,
+        run: null,
+      }
+      const html = render(React.createElement(
+        QueryClientProvider,
+        { client },
+        React.createElement(
+          MemoryRouter,
+          null,
+          React.createElement(TaskDrawer, { open: true, task, onClose: () => undefined }),
+        ),
+      ))
+      const statusSummary = /<dl class="summary-dl">([\s\S]*?)<\/dl>/.exec(html)?.[1] ?? ''
+      assert.match(statusSummary, new RegExp(`class="badge ${readiness === 'validated' ? 'green' : 'amber'}"`))
+      assert.match(html, new RegExp(`<option value="${deviceId}" disabled="">`))
+      assert.match(html, /离线测试机/)
+    }
+  } finally {
+    effectiveContext.useEffectiveContext = originalUseEffectiveContext
+  }
 })
 
 test('复制表达式只在剪贴板真正写入后提示成功，避免假成功 toast', async () => {
@@ -160,28 +221,252 @@ test('复制表达式只在剪贴板真正写入后提示成功，避免假成�
   }
 })
 
-test('九个页面都按 isLoading 分支，不允许再出现「加载即空态」的回归', () => {
-  const pages = [
-    'OverviewPage',
-    'AppsPage',
-    'UiPage',
-    'PerfPage',
-    'DevicesPage',
-    'TasksPage',
-    'ReportsPage',
-    'IntegrationPage',
-    'DatabasePage',
-  ]
-  for (const page of pages) {
-    const source = fs.readFileSync(path.join(SRC, 'pages', page + '.tsx'), 'utf8')
-    assert.match(source, /isLoading|pagePhase/, page + ' 缺少加载态分支')
+const PAGE_PROJECT = '11111111-1111-4111-8111-111111111111'
+const PAGE_APP = '22222222-2222-4222-8222-222222222222'
+const EMPTY_LIST = { items: [], total: 0 }
+const EMPTY_RUN_PAGES = { pages: [{ ...EMPTY_LIST, next_cursor: null }], pageParams: [undefined] }
+const OVERVIEW_EMPTY = {
+  application_total: 0,
+  run_total: 0,
+  run_running: 0,
+  passed: 0,
+  failed: 0,
+  not_tested: 0,
+  pass_rate: null,
+  needs_attention: 0,
+  resource_total: 0,
+  resource_ready: 0,
+}
+
+function setQueryPhase(client, queryKey, phase, data, errorCode) {
+  const query = client.getQueryCache().build(client, {
+    queryKey,
+    queryFn: () => Promise.reject(new Error('SSR fixture must not fetch')),
+  })
+  if (phase === 'loading') {
+    query.setState({
+      data: undefined,
+      dataUpdatedAt: 0,
+      error: null,
+      errorUpdatedAt: 0,
+      status: 'pending',
+      fetchStatus: 'fetching',
+    })
+  } else if (phase === 'error') {
+    const error = new ApiError(errorCode, 'SSR fixture error', 500)
+    Object.setPrototypeOf(error, ApiError.prototype)
+    query.setState({
+      data: undefined,
+      dataUpdatedAt: 0,
+      error,
+      errorUpdatedAt: Date.now(),
+      status: 'error',
+      fetchStatus: 'idle',
+    })
+  } else {
+    client.setQueryData(queryKey, data)
   }
-  // 执行记录自 fdf753e 起统一在执行中心（ExecutionPage.RunHistory）；UiPage 不再渲染运行清单。
-  for (const page of ['OverviewPage', 'ReportsPage', 'PerfPage']) {
-    const source = fs.readFileSync(path.join(SRC, 'pages', page + '.tsx'), 'utf8')
-    assert.match(source, /pagePhase\(/, page + ' 必须用 pagePhase 统一判定加载/失败/空态')
+}
+
+function renderPageFixture(fixture, phase) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, retryOnMount: false, staleTime: Infinity } },
+  })
+  for (const entry of fixture.queries) {
+    setQueryPhase(client, entry.key, entry.target ? phase : 'success', entry.data, entry.errorCode)
   }
-  // 执行中心的运行历史直接读 react-query：必须先判 isLoading 再判空，不允许「加载即空态」。
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const originalUseEffectiveContext = effectiveContext.useEffectiveContext
+  const storage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      origin: 'http://127.0.0.1:5174',
+      crypto: require('node:crypto').webcrypto,
+      localStorage: storage,
+      sessionStorage: storage,
+    },
+  })
+  effectiveContext.useEffectiveContext = () => ({
+    projectId: PAGE_PROJECT,
+    appId: PAGE_APP,
+    applications: [{ id: PAGE_APP, name: '应用 A', project_id: PAGE_PROJECT }],
+    refresh: () => undefined,
+    setProject: () => undefined,
+    setApplication: () => undefined,
+  })
+  try {
+    const page = React.createElement(fixture.Page, fixture.props)
+    const content = fixture.platformProvider
+      ? React.createElement(PlatformProvider, null, page)
+      : page
+    return render(React.createElement(
+      QueryClientProvider,
+      { client },
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: [`${fixture.path}?project_id=${PAGE_PROJECT}&application_id=${PAGE_APP}&scope=android`] },
+        content,
+      ),
+    ))
+  } finally {
+    effectiveContext.useEffectiveContext = originalUseEffectiveContext
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
+    else delete globalThis.window
+  }
+}
+
+function panelByTitle(html, title) {
+  const heading = html.indexOf(`<h2>${title}</h2>`)
+  assert.notEqual(heading, -1, `缺少面板：${title}`)
+  const start = html.lastIndexOf('<section', heading)
+  const end = html.indexOf('</section>', heading)
+  return html.slice(start, end)
+}
+
+const perfTargetKeys = []
+for (const testType of ['performance', 'joint']) {
+  for (const completedOnly of [false, true]) {
+    perfTargetKeys.push(['runs', 'perf-pages', 'android', PAGE_PROJECT, PAGE_APP, testType, completedOnly])
+  }
+}
+
+const pageFixtures = [
+  {
+    name: 'OverviewPage',
+    Page: OverviewPage,
+    path: '/overview',
+    queries: [
+      { key: ['overview', 'android', PAGE_PROJECT], data: OVERVIEW_EMPTY },
+      { key: ['runs', 'overview', 'android', PAGE_PROJECT], data: EMPTY_LIST, target: true, errorCode: 'SSR_OVERVIEW_ERROR' },
+    ],
+  },
+  {
+    name: 'AppsPage',
+    Page: AppsPage,
+    path: '/apps',
+    platformProvider: true,
+    panelTitle: '项目',
+    queries: [
+      { key: ['applications', false], data: EMPTY_LIST },
+      { key: ['projects', false], data: EMPTY_LIST, target: true, errorCode: 'SSR_PROJECTS_ERROR' },
+    ],
+  },
+  {
+    name: 'UiPage',
+    Page: UiPage,
+    path: '/ui',
+    panelTitle: '测试套件',
+    queries: [
+      { key: ['applications', 'all', PAGE_PROJECT], data: EMPTY_LIST },
+      { key: ['suites', 'ui', PAGE_PROJECT], data: EMPTY_LIST, target: true, errorCode: 'SSR_UI_ERROR' },
+    ],
+  },
+  {
+    name: 'PerfPage',
+    Page: PerfPage,
+    path: '/perf',
+    queries: [
+      ...perfTargetKeys.map((key) => ({ key, data: EMPTY_RUN_PAGES, target: true, errorCode: 'SSR_PERF_ERROR' })),
+      { key: ['baselines', PAGE_APP], data: EMPTY_LIST },
+      { key: ['gate-policies', PAGE_APP], data: EMPTY_LIST },
+    ],
+  },
+  {
+    name: 'DevicesPage',
+    Page: DevicesPage,
+    path: '/devices',
+    queries: [
+      { key: ['projects', 'all'], data: EMPTY_LIST },
+      { key: ['resources', PAGE_PROJECT, 'android'], data: EMPTY_LIST, target: true, errorCode: 'SSR_DEVICES_ERROR' },
+    ],
+  },
+  {
+    name: 'TasksPage',
+    Page: TasksPage,
+    path: '/tasks',
+    queries: [
+      { key: ['tasks', 'saved', '', '', '', PAGE_PROJECT, PAGE_APP], data: EMPTY_LIST, target: true, errorCode: 'SSR_TASKS_ERROR' },
+    ],
+  },
+  {
+    name: 'ReportsPage',
+    Page: ReportsPage,
+    path: '/reports',
+    queries: [
+      { key: ['runs', 'reports', 'android', '', '', null, PAGE_PROJECT, PAGE_APP], data: EMPTY_LIST, target: true, errorCode: 'SSR_REPORTS_ERROR' },
+    ],
+  },
+  {
+    name: 'IntegrationPage',
+    Page: IntegrationPage,
+    path: '/integration',
+    successIsObject: true,
+    queries: [
+      { key: ['health'], data: { status: 'ok' }, target: true, errorCode: 'SSR_HEALTH_ERROR' },
+    ],
+  },
+  {
+    name: 'DatabasePage',
+    Page: DatabasePage,
+    path: '/database',
+    queries: [
+      { key: ['schema'], data: {}, target: true, errorCode: 'SSR_SCHEMA_ERROR' },
+    ],
+  },
+]
+
+for (const fixture of pageFixtures) {
+  test(`${fixture.name} 的加载、失败与成功空态由渲染结果区分`, () => {
+    const errorCode = fixture.queries.find((entry) => entry.target).errorCode
+    const loading = renderPageFixture(fixture, 'loading')
+    assert.match(loading, /data-state="loading"/)
+    assert.match(loading, /role="status"/)
+    assert.match(loading, /aria-busy="true"/)
+
+    const error = renderPageFixture(fixture, 'error')
+    const errorRegion = fixture.panelTitle ? panelByTitle(error, fixture.panelTitle) : error
+    assert.match(errorRegion, new RegExp(errorCode))
+    assert.doesNotMatch(errorRegion, /data-state="loading"/)
+    if (fixture.name === 'AppsPage') assert.doesNotMatch(errorRegion, /data-state="empty"/)
+
+    const empty = renderPageFixture(fixture, 'success')
+    const emptyRegion = fixture.panelTitle ? panelByTitle(empty, fixture.panelTitle) : empty
+    assert.doesNotMatch(emptyRegion, new RegExp(errorCode))
+    assert.doesNotMatch(emptyRegion, /data-state="loading"/)
+    if (fixture.successIsObject) assert.match(emptyRegion, /class="badge /)
+    else assert.match(emptyRegion, /data-state="empty"/)
+  })
+}
+
+test('UiPage 调试页在设备加载、读取失败与真实无设备时分别呈现', () => {
+  const fixture = {
+    name: 'UiPageDebug',
+    Page: UiPage,
+    path: '/debug',
+    props: { mode: 'debug' },
+    queries: [
+      { key: ['applications', 'all', PAGE_PROJECT], data: EMPTY_LIST },
+      { key: ['resources', 'android', PAGE_PROJECT], data: EMPTY_LIST, target: true, errorCode: 'SSR_DEBUG_DEVICES_ERROR' },
+    ],
+  }
+  const loading = renderPageFixture(fixture, 'loading')
+  assert.match(loading, /data-state="loading"/)
+  assert.doesNotMatch(loading, /class="notice(?: |")/)
+
+  const error = renderPageFixture(fixture, 'error')
+  assert.match(error, /SSR_DEBUG_DEVICES_ERROR/)
+  const noticeClasses = Array.from(error.matchAll(/<div class="(notice[^"]*)"/g), (match) => match[1])
+  assert.ok(noticeClasses.length > 0)
+  assert.ok(noticeClasses.every((value) => value.includes('red')), '读取失败不能再附带无设备空态提示')
+
+  const empty = renderPageFixture(fixture, 'success')
+  assert.doesNotMatch(empty, /SSR_DEBUG_DEVICES_ERROR|data-state="loading"/)
+  assert.match(empty, /class="notice(?: |")/)
+})
+
+// 执行记录自 fdf753e 起统一在执行中心（ExecutionPage.RunHistory）；UiPage 不再渲染运行清单。
+test('执行中心运行历史先判加载再判空，不允许「加载即空态」', () => {
   const history = fs.readFileSync(path.join(SRC, 'pages', 'ExecutionPage.tsx'), 'utf8')
   assert.match(history, /runs\.isLoading \? <Empty loading/, '运行历史缺少加载态分支')
   assert.match(history, /runs\.isSuccess && !rows\.length/, '运行历史的空态必须以请求成功为前提')

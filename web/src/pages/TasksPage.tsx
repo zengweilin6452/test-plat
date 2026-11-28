@@ -56,7 +56,7 @@ export function TasksPage() {
   const toast = useToast()
 
   const tasksQuery = useQuery({
-    queryKey: ['tasks', 'saved', keyword, testType, runState, ctx.projectId],
+    queryKey: ['tasks', 'saved', keyword, testType, runState, ctx.projectId, ctx.appId],
     queryFn: ({ signal }) =>
       fetchTasks(
         undefined,
@@ -82,10 +82,12 @@ export function TasksPage() {
 
   const error = tasksQuery.isError ? describeError(tasksQuery.error) : null
   const all = tasksQuery.data?.items ?? []
-  // 目标端过滤在前端做：/tasks 目前只支持 test_type 与 q 两个参数
+  // /tasks 暂不支持 application_id；项目响应内按应用与目标端收窄。
   const rows = useMemo(
-    () => all.filter((task) => targetScope === 'all' || task.platform === targetScope),
-    [all, targetScope],
+    () => all.filter((task) =>
+      (!ctx.appId || task.application.id === ctx.appId) &&
+      (targetScope === 'all' || task.platform === targetScope)),
+    [all, ctx.appId, targetScope],
   )
 
   const columns: Column<TaskRecord>[] = [

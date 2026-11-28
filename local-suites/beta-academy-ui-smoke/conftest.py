@@ -21,10 +21,9 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import pytest
-
-from mobile_auto import DeviceSession, MobileAdapter, load_config
-
 
 def pytest_addoption(parser):
     parser.addoption(
@@ -91,6 +90,8 @@ def app(platform, mobile_session):
     """
     if platform == "web":
         pytest.skip("web 端驱动由内网 browser-harness 注入;单端示例环境跳过")
+    from mobile_auto import MobileAdapter
+
     return MobileAdapter(mobile_session)
 
 
@@ -105,15 +106,39 @@ def mobile_config(request):
             "未提供 --mobile-config(复制 examples/beta_academy/local.toml.example"
             " 为 local.toml 后指定)"
         )
+    from mobile_auto import load_config
+
     return load_config(path)
 
 
 @pytest.fixture(scope="session")
 def mobile_session(mobile_config):
+    from mobile_auto import DeviceSession
+
     session = DeviceSession(mobile_config)
     session.start()
     yield session
     session.close()
+
+
+@contextmanager
+def _preserve_stay_on(device):
+    setting = "stay_on_while_plugged_in"
+    original = str(device.shell(f"settings get global {setting}")).strip()
+    if original != "null":
+        try:
+            int(original)
+        except ValueError:
+            raise RuntimeError(f"无法读取设备原始常亮设置：{original!r}") from None
+    try:
+        device.shell("svc power stayon usb")
+        yield
+    finally:
+        # 原始值是充电方式位掩码，写回整数才能精确保留 AC/USB/无线组合。
+        if original == "null":
+            device.shell(f"settings delete global {setting}")
+        else:
+            device.shell(f"settings put global {setting} {original}")
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -123,9 +148,8 @@ def _keep_screen_on(mobile_config):
 
     device = adbutils.adb.device(serial=mobile_config.device_serial)
     _wake_screen(device)
-    device.shell("svc power stayon usb")
-    yield
-    device.shell("svc power stayon false")
+    with _preserve_stay_on(device):
+        yield
 
 
 def _wake_screen(device) -> None:
