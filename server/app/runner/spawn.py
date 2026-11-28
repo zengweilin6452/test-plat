@@ -412,8 +412,8 @@ async def _finalize_after_exit(run_id: str, code: int | None) -> None:
             await session.execute(text_project_state_sql(), {"id": run_id})
         ).mappings().first()
     if row is None:
-        from ..routers.debug import _close_session
-        await _close_session(run_id, reason="runner_exit")
+        from ..services.debug_session import close_session
+        await close_session(run_id, reason="runner_exit")
         return
     if row["state"] in runs_mod.TERMINAL_STATES:
         return
