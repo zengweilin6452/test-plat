@@ -109,22 +109,47 @@ import 循环 1 个：`domain.identity ⇄ services.builds`（**已治理**，�
 | --- | --- | --- | --- | --- |
 | 1 | 修复 master 红色基线 | 缺陷 | 低 | 完成 |
 | 2 | 包名规则唯一来源 + 架构守卫 | SSOT / 分层 | 低 | 完成 |
-| 3 | `runner → routers` 下沉：会话关闭、控制凭证读取移到 services | 分层 | 中 | 待做 |
-| 4 | `domain.gates → integrations` 反转：报告适配结果注入门禁判定 | 分层 | 中 | 待做 |
-| 5 | `routers → main` 反转：能力清单改由路由注册信息派生 | 分层 | 低 | 待做 |
-| 6 | 路由层 SQL 下沉到 domain / services（先 `runs.py`） | 分层 / 内聚 | 中高 | 待做 |
-| 7 | 前端 `store/app.ts`、`store/project.ts` 与 `effectiveContext` 的重复 key 归一 | SSOT | 中 | 待做 |
-| 8 | `types.ts` 与 `api/types.ts` 去重 | SSOT | 中 | 待调查 |
-| 9 | `store/debugHandoff` 的 `DebugTarget` 类型移出组件 | 分层 | 低 | 待做 |
-| 10 | `task_archived` 是否并入 `object_archived` | 契约 | 中 | 待确认 |
+| 3 | `runner → routers`：会话关闭只是 services 的别名转发，直接改为导入 services | 分层 | 低 | 任务书 01 |
+| 4 | `runner → routers`：控制面地址与令牌 3 份实现收成 `domain/control.control_endpoint`，删除 `debug_runtime.py` | SSOT / 分层 | 中 | 任务书 01 |
+| 5 | `routers → main`：版本号提为 `config.APP_VERSION` 唯一来源 | SSOT / 分层 | 低 | 任务书 01 |
+| 6 | `domain.gates`：`build_report_view` 纯转发删除；`load_judge` 2 处经批准保留 | 分层 | 低 | 任务书 01 |
+| 7 | 路由层 SQL 下沉到 domain / services（先 `runs.py`，29 处） | 分层 / 内聚 | 中高 | 待调查 |
+| 8 | 前端 `store/app.ts`、`store/project.ts` 与 `effectiveContext` 的重复 key 归一 | SSOT | 中 | 待做 |
+| 9 | `types.ts` 与 `api/types.ts` 去重 | SSOT | 中 | 待调查 |
+| 10 | `store/debugHandoff` 的 `DebugTarget` 类型移出组件 | 分层 | 低 | 待做 |
 | 11 | `DebugDrawer.tsx` 拆分（2355 行） | 内聚 | 中 | 待调查 |
 | 12 | 前端分层方向守卫（沿用后端 AST 守卫模式） | 防回归 | 低 | 待做 |
+
+## 分工（2026-11-28 用户调整）
+
+用户指示：发现的问题写成任务书，交给其他编码 Agent 执行；本会话只做调研、写书与验收。
+批次 1、2 由本会话完成并提交；此后不再直接改产品代码。
+
+| 任务书 | 范围 | 状态 |
+| --- | --- | --- |
+| `task-brief-01.md` | 任务 3–6（清空 `ALLOWED_UPWARD`） | 待执行 |
+| `acceptance-checklist-01.md` | 任务书 01 的验收抽查（执行者不可见） | 待验收 |
+
+任务书 01 的起点提交写的是 `19bd0cb`；之后本分支只增加了文档提交（`e4acc5c` 及本文件），
+`server/` 内容未变，任务 0 的命令输出核验不受影响。
+
+本机没有 `/goal` 命令：交付方式是把任务书全文直接发给执行 Agent，让它在本 worktree 目录内工作
+（新开 worktree 没有便携 PostgreSQL，448 个数据库用例会静默跳过）。
 
 ## 待确认（产品 / 重大架构决策）
 
 1. **`task_archived` 是否并入 `object_archived`**：两者语义相同（对已归档对象做业务写入），
-   仅实体不同。合并可减少一个错误码，但会改变 `POST /runs` 对归档任务返回的 `code`，
-   属对外契约变更，前端或外部调用方若按 `task_archived` 判断会受影响。需确认是否可改。
+   仅实体不同。合并会改变 `POST /runs` 对归档任务返回的 `code`，属对外契约变更。
+   **2026-11-28 用户裁决：不改对外错误码，保持现状。** 已知遗留，不再列为待办。
+
+2. **`domain.gates` 的 `load_judge` 上行依赖**：README 领域规则要求阈值比较只发生在
+   vendor judge 里，门禁判定直接依赖集成层是有意的架构决策而非熵。反转会要求给判定函数
+   加注入参数，把 vendor 细节扩散到调用方。作为经批准的例外保留（任务书 01 要求移入
+   `APPROVED_UPWARD` 并逐条注明理由）。
+
+3. **路由层 SQL 下沉（任务 7）**：`routers/runs.py` 29 处、`baselines.py` 12 处、
+   `gate_policies.py` 10 处、`debug.py` 9 处等。改动面大且触及运行生命周期核心，
+   尚未调查到可写任务书的程度，下一轮再处理。
 
 ## 运行说明
 
