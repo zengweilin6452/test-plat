@@ -114,11 +114,11 @@ import 循环 1 个：`domain.identity ⇄ services.builds`（**已治理**，�
 | 5 | `routers → main`：版本号提为 `config.APP_VERSION` 唯一来源 | SSOT / 分层 | 低 | 完成（`c2afe9e`） |
 | 6 | `domain.gates`：`build_report_view` 纯转发删除；`load_judge` 2 处经批准保留 | 分层 | 低 | 完成（`050a203`） |
 | 7 | 路由层 SQL 下沉到 domain / services（先 `runs.py`，29 处） | 分层 / 内聚 | 中高 | 待调查 |
-| 8 | 前端 `store/app.ts`、`store/project.ts` 是死代码（被 `effectiveContext` 取代后未删），删除 | 删除 | 低 | 任务书 02 |
+| 8 | 前端 `store/app.ts`、`store/project.ts` 是死代码（被 `effectiveContext` 取代后未删），删除 | 删除 | 低 | 完成（`bea2d54`） |
 | 9 | `types.ts` 与 `api/types.ts` 去重 | SSOT | — | **已核实不是重复（同名导出 0），关闭** |
-| 10 | `store/debugHandoff` 的 `DebugTarget` 类型移到 store 与组件共同的下层（`lib/`） | 分层 | 低 | 任务书 02 |
+| 10 | `store/debugHandoff` 的 `DebugTarget` 类型移到 store 与组件共同的下层（`lib/`） | 分层 | 低 | 完成（`b632612`） |
 | 11 | `DebugDrawer.tsx` 拆分（2355 行） | 内聚 | 中 | 待调查 |
-| 12 | 前端分层方向守卫（沿用后端 AST 守卫模式） | 防回归 | 低 | 任务书 02 |
+| 12 | 前端分层方向守卫（沿用后端 AST 守卫模式） | 防回归 | 低 | 完成（`baae701`） |
 | 13 | 加强 `test_control_url_literal_has_single_source`：现按行匹配 `%` 格式，f-string 拼地址抓不到 | 防回归 | 低 | 待做 |
 
 ## 分工（2026-11-28 用户调整）
@@ -130,8 +130,31 @@ import 循环 1 个：`domain.identity ⇄ services.builds`（**已治理**，�
 | --- | --- | --- |
 | `task-brief-01.md` | 任务 3–6（清空 `ALLOWED_UPWARD`） | 执行 Agent 完成（5 个 commit，`ee1c9e6`..`056d2f1`） |
 | `acceptance-checklist-01.md` | 任务书 01 的验收抽查（执行者不可见） | 验收通过（2026-11-28） |
-| `task-brief-02.md` | 任务 8、9、12（前端死文件、共享契约、分层守卫） | 待执行 |
-| `acceptance-checklist-02.md` | 任务书 02 的验收抽查（执行者不可见） | 待验收 |
+| `task-brief-02.md` | 任务 8、10、12（前端死文件、共享契约、分层守卫） | 执行 Agent 完成（3 个 commit，`bea2d54`、`baae701`、`b632612`） |
+| `acceptance-checklist-02.md` | 任务书 02 的验收抽查（执行者不可见） | 验收通过（2026-11-28） |
+
+### 任务书 02 验收记录（2026-11-28）
+
+本会话独立复跑，不采信执行者自述。执行顺序为 1 → 3 → 2，与任务书一致。
+
+| 检查 | 结果 |
+| --- | --- |
+| typecheck、测试、build | 通过；103 通过 / 0 跳过；`built in 1.12s` |
+| 死文件 | `store/app.ts`、`store/project.ts` 已删，导出符号零残留 |
+| `DebugTarget` | 唯一定义在 `lib/debugTarget.ts`，零转发；接口体与迁移前逐行相同 |
+| `effectiveContext.tsx` | 只删了最后一行零引用别名 |
+| 守卫文件 | 与附件逐字节一致 |
+| 守卫会响（亲手注入两次） | `store → components` 红在 `debugHandoff.ts:6`；`lib → store` 红在 `fmt.ts:7`；均还原 |
+| 无关改动 | `server/`、`vendor/`、`docs/`、`scripts/`、`package.json`、lock 文件零改动；改动文件全 LF |
+| 文件数 | `web/src` 下 71 个 ts/tsx，18 个测试文件 |
+
+**结论：任务书 02 验收通过。**
+
+### 当前基线（任务书 02 之后，分支 `b632612`）
+
+- 后端：收集 851 用例；全量 849 通过 / 2 环境跳过；守卫 `tests/test_architecture.py` 7 项。
+- 前端：typecheck 通过；103 测试 / 0 跳过；build 通过；守卫 `tests/layering.test.cjs` 2 项。
+- 任务书 02 未触碰 `server/`，后端数字沿用任务书 01 验收时的实测。
 
 ### 任务书 02 调研结论（2026-11-28，本会话在仓库外的临时副本上端到端验证）
 
