@@ -119,7 +119,7 @@ import 循环 1 个：`domain.identity ⇄ services.builds`（**已治理**，�
 | 10 | `store/debugHandoff` 的 `DebugTarget` 类型移到 store 与组件共同的下层（`lib/`） | 分层 | 低 | 完成（`b632612`） |
 | 11 | `DebugDrawer.tsx` 拆分（2355 行） | 内聚 | 高 | **调研后暂不立项**（预览与会话生命周期经 ref 和时序耦合，需先补 WebSocket 时序测试） |
 | 12 | 前端分层方向守卫（沿用后端 AST 守卫模式） | 防回归 | 低 | 完成（`baae701`） |
-| 13 | 加强 `test_control_url_literal_has_single_source`：现按行匹配 `%` 格式，f-string 拼地址抓不到 | 防回归 | 低 | 任务书 03 |
+| 13 | 加强 `test_control_url_literal_has_single_source`：按语句含义判定，f-string 与跨行书写同样拦下 | 防回归 | 低 | 完成（`51b40ce`） |
 
 ## 分工（2026-11-28 用户调整）
 
@@ -132,8 +132,46 @@ import 循环 1 个：`domain.identity ⇄ services.builds`（**已治理**，�
 | `acceptance-checklist-01.md` | 任务书 01 的验收抽查（执行者不可见） | 验收通过（2026-11-28） |
 | `task-brief-02.md` | 任务 8、10、12（前端死文件、共享契约、分层守卫） | 执行 Agent 完成（3 个 commit，`bea2d54`、`baae701`、`b632612`） |
 | `acceptance-checklist-02.md` | 任务书 02 的验收抽查（执行者不可见） | 验收通过（2026-11-28） |
-| `task-brief-03.md` | 任务 13（后端地址守卫加强） | 待执行 |
-| `acceptance-checklist-03.md` | 任务书 03 的验收抽查（执行者不可见） | 待验收 |
+| `task-brief-03.md` | 任务 13（后端地址守卫加强） | 执行 Agent 完成（1 个 commit，`51b40ce`） |
+| `acceptance-checklist-03.md` | 任务书 03 的验收抽查（执行者不可见） | 验收通过（2026-11-28） |
+
+### 任务书 03 验收记录（2026-11-28）
+
+本会话独立复跑，不采信执行者自述。
+
+| 检查 | 结果 |
+| --- | --- |
+| 守卫 | 8 项通过（主测试 1 + 自检 1 + 既有 6） |
+| 替换段与附件 | 逐字节相同；文件 430 行 |
+| 改动范围 | 只有 `server/tests/test_architecture.py`，删除块落在原第 187–213 行内 |
+| 相邻守卫 | 包名、分层、循环守卫的代码零删除 |
+| `app/` 残留 | 零；被注入过两次的 `runner/spawn.py` 与基线逐字节相同 |
+| 注入 A：f-string（旧守卫的盲点） | 主测试红，指出 `runner/spawn.py:582` |
+| 注入 B：跨行书写 | 主测试红，指出 `scheduler/reconciler.py:223` |
+| 注入 C：注释同时含 URL 与 `settings.host` | 主测试保持绿，未误报 |
+| 三次注入 | 均已还原，`app/` 内零探针残留 |
+| 静态与契约测试 | 35 项通过 |
+| 收集用例数 | 852（其余 844 项不变 + 守卫 8 项，守卫文件净增 1） |
+
+**结论：任务书 03 验收通过。**
+
+### 当前基线（任务书 03 之后，分支 `51b40ce`）
+
+- 后端：收集 852 用例；守卫 `tests/test_architecture.py` 8 项；全量沿用任务书 01 验收时的
+  849 通过 / 2 环境跳过（其后两单未改产品代码，`app/` 与当时一致）。
+- 前端：typecheck 通过；103 测试 / 0 跳过；build 通过；守卫 `tests/layering.test.cjs` 2 项。
+
+### 治理收尾（2026-11-28）
+
+任务池 13 项的最终状态：完成 10 项（1、2、3、4、5、6、8、10、12、13），关闭 1 项
+（9，核实不是重复），调研后不立项 2 项（7 路由层 SQL 下沉、11 `DebugDrawer` 拆分）。
+没有可安全实施的进一步改进。
+
+**未做、留给后续决定的事项：**
+- 路由层 SQL 下沉：如要推进，应从幂等查询那 1 组 3 处逐字相同的 SQL 入手，而不是整体搬迁大函数。
+- `DebugDrawer.tsx` 拆分：需先补 WebSocket 重连与手动关闭时序的测试，否则拆分无法验证。
+- 分支 `worktree-arch-governance` 未 push、未合并；主检出有 9 个未提交改动，
+  `web/src/pages/UiPage.tsx` 与 `web/tests/page-states.test.cjs` 合并时会冲突。
 
 ### 第三轮调研结论（2026-11-28）
 
