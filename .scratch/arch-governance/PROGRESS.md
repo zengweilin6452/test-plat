@@ -109,16 +109,17 @@ import 循环 1 个：`domain.identity ⇄ services.builds`（**已治理**，�
 | --- | --- | --- | --- | --- |
 | 1 | 修复 master 红色基线 | 缺陷 | 低 | 完成 |
 | 2 | 包名规则唯一来源 + 架构守卫 | SSOT / 分层 | 低 | 完成 |
-| 3 | `runner → routers`：会话关闭只是 services 的别名转发，直接改为导入 services | 分层 | 低 | 任务书 01 |
-| 4 | `runner → routers`：控制面地址与令牌 3 份实现收成 `domain/control.control_endpoint`，删除 `debug_runtime.py` | SSOT / 分层 | 中 | 任务书 01 |
-| 5 | `routers → main`：版本号提为 `config.APP_VERSION` 唯一来源 | SSOT / 分层 | 低 | 任务书 01 |
-| 6 | `domain.gates`：`build_report_view` 纯转发删除；`load_judge` 2 处经批准保留 | 分层 | 低 | 任务书 01 |
+| 3 | `runner → routers`：会话关闭只是 services 的别名转发，直接改为导入 services | 分层 | 低 | 完成（`ee1c9e6`） |
+| 4 | `runner → routers`：控制面地址与令牌 3 份实现收成 `domain/control.control_endpoint`，删除 `debug_runtime.py` | SSOT / 分层 | 中 | 完成（`3b32458`） |
+| 5 | `routers → main`：版本号提为 `config.APP_VERSION` 唯一来源 | SSOT / 分层 | 低 | 完成（`c2afe9e`） |
+| 6 | `domain.gates`：`build_report_view` 纯转发删除；`load_judge` 2 处经批准保留 | 分层 | 低 | 完成（`050a203`） |
 | 7 | 路由层 SQL 下沉到 domain / services（先 `runs.py`，29 处） | 分层 / 内聚 | 中高 | 待调查 |
 | 8 | 前端 `store/app.ts`、`store/project.ts` 与 `effectiveContext` 的重复 key 归一 | SSOT | 中 | 待做 |
 | 9 | `types.ts` 与 `api/types.ts` 去重 | SSOT | 中 | 待调查 |
 | 10 | `store/debugHandoff` 的 `DebugTarget` 类型移出组件 | 分层 | 低 | 待做 |
 | 11 | `DebugDrawer.tsx` 拆分（2355 行） | 内聚 | 中 | 待调查 |
 | 12 | 前端分层方向守卫（沿用后端 AST 守卫模式） | 防回归 | 低 | 待做 |
+| 13 | 加强 `test_control_url_literal_has_single_source`：现按行匹配 `%` 格式，f-string 拼地址抓不到 | 防回归 | 低 | 待做 |
 
 ## 分工（2026-11-28 用户调整）
 
@@ -127,11 +128,34 @@ import 循环 1 个：`domain.identity ⇄ services.builds`（**已治理**，�
 
 | 任务书 | 范围 | 状态 |
 | --- | --- | --- |
-| `task-brief-01.md` | 任务 3–6（清空 `ALLOWED_UPWARD`） | 待执行 |
-| `acceptance-checklist-01.md` | 任务书 01 的验收抽查（执行者不可见） | 待验收 |
+| `task-brief-01.md` | 任务 3–6（清空 `ALLOWED_UPWARD`） | 执行 Agent 完成（5 个 commit，`ee1c9e6`..`056d2f1`） |
+| `acceptance-checklist-01.md` | 任务书 01 的验收抽查（执行者不可见） | 验收通过（2026-11-28） |
 
-任务书 01 的起点提交写的是 `19bd0cb`；之后本分支只增加了文档提交（`e4acc5c` 及本文件），
+任务书 01 的起点提交写的是 `19bd0cb`；之后本分支只增加了文档提交（`e4acc5c` 至 `6491503`），
 `server/` 内容未变，任务 0 的命令输出核验不受影响。
+
+### 任务书 01 验收记录（2026-11-28）
+
+本会话独立复跑，不采信执行者自述。
+
+| 检查 | 结果 |
+| --- | --- |
+| 守卫 `tests/test_architecture.py` | 7 通过 |
+| 收集用例数 | 851（850 + 新增 1，无测试被删） |
+| ruff、OpenAPI `--check` | 通过，基线一致 |
+| `ALLOWED_UPWARD` / `APPROVED_UPWARD` | 空集 / 仅 `load_judge` 1 条，带批准理由 |
+| 隐蔽依赖通道（`import_module` / `sys.modules`） | `app/` 内无；已删模块零残留 |
+| 令牌校验侧 | `_expected_token` 与 spawn 侧走同一个 `control_endpoint`，无静默回退 |
+| 地址优先级（实测，设环境变量后调真实 `build_spec`） | 调试路径读、调度路径不读、显式传入优先，与原行为一致 |
+| 作弊信号 | 新增行零 skip/xfail；测试断言删 1 加 2，删的是对已删函数的 monkeypatch |
+| 无关改动 | `alembic`/`vendor`/`web`/`scripts`/`docs` 零改动；13 个改动文件全 LF |
+| 后端全量（含 PG，本会话独立复跑） | **849 通过 / 2 环境跳过 / 0 失败**（851 收集；junit 独立核对，跳过项即 2 个符号链接特权用例） |
+
+**结论：任务书 01 验收通过。** 执行者自述与独立复跑结果一致。
+
+**已知弱点（不影响本次验收）**：新守卫 `test_control_url_literal_has_single_source` 按行匹配
+`"http://%s:%d"`，改成 f-string 拼接地址抓不到（执行者按任务书原判据实现，自述已注明）。
+列为后续加强项。
 
 本机没有 `/goal` 命令：交付方式是把任务书全文直接发给执行 Agent，让它在本 worktree 目录内工作
 （新开 worktree 没有便携 PostgreSQL，448 个数据库用例会静默跳过）。
