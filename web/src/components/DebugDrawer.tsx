@@ -61,9 +61,9 @@ import { useToast } from './Toast'
 import { DASH } from '../lib/fmt'
 import { Dialog } from './Dialog'
 import { choosePreviewTransport, createH264Preview, type H264PreviewHandle } from '../lib/h264Preview'
+import type { DebugTarget } from '../lib/debugTarget'
 import {
   CropVerification,
-  DebugTarget,
   LocatorBy,
   buildTreeIndex,
   controlAvailability,
@@ -96,7 +96,6 @@ import {
 import { TreeBranch } from './debug/TreeBranch'
 export type { ControlAvailabilityInput } from './debug/debugModel'
 export type { CropVerification } from './debug/debugModel'
-export type { DebugTarget } from './debug/debugModel'
 export type { LocatorBy } from './debug/debugModel'
 export { buildTreeIndex } from './debug/debugModel'
 export { controlAvailability } from './debug/debugModel'

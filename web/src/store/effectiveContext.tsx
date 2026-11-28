@@ -268,5 +268,3 @@ export function useEffectiveContext(): EffectiveContext {
 export function scopeKey(projectId: string | null, appId: string | null): string {
   return `${projectId ?? 'all'}:${appId ?? 'none'}`
 }
-
-export { isValidId as isValidContextId }

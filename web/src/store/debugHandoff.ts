@@ -3,7 +3,7 @@
  * 只存一次跳转意图，消费即清空；不持久化。
  */
 import { create } from 'zustand'
-import type { DebugTarget } from '../components/DebugDrawer'
+import type { DebugTarget } from '../lib/debugTarget'
 
 interface DebugHandoffState {
   pending: DebugTarget | null

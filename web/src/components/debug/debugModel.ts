@@ -8,20 +8,8 @@
  * debug-crop-state / report-and-debug）的 require 路径不需要变化。
  */
 import type { SnapshotTreeNode } from '../../api/types'
+import type { DebugTarget } from '../../lib/debugTarget'
 import type { ResourceRecord } from '../../types'
-
-export interface DebugTarget {
-  /** 当前项目中的执行资源主键；创建会话时必须精确绑定 */
-  resourceId: string
-  /** 资源所属项目主键 */
-  projectId: string
-  /** 执行资源 serial（adb serial 或浏览器标识） */
-  serial: string
-  /** 资源名，仅展示用 */
-  label: string
-  /** 占用者说明（resource.lease），busy 时禁用按钮并提示 */
-  leaseHint?: string | null
-}
 
 /** 会话 opening 期间平台会拒绝 WS；实测就绪约 3s，viewer 冷启动可拖到 ~15s
  * （前一个 viewer 的 scrcpy 拆卸 + adb 竞争），故给 30s 退避窗口 */
