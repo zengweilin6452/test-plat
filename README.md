@@ -21,7 +21,7 @@ server/        FastAPI 后端（app/ 领域与路由、alembic/ 迁移、tests/ 
 web/           React + Vite 前端（src/pages 与设置 / 引导 / 帮助入口）
 vendor/        只读源仓库快照（禁止手工修改；正常启动直接使用）
 scripts/       构建 / 环境脚本（PG 起停、演示导入、schema 文档生成、dev 一键启停）
-docs/          设计文档、契约基线与原型
+docs/          设计文档、契约基线、原型与架构治理（入口：docs/architecture/README.md）
 data/          运行产物（artifacts、control.token 等，不入库）
 .runtime/      便携 PG 17.6 与临时文件
 ```
