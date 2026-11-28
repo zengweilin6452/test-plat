@@ -41,8 +41,8 @@ from ..domain.gates import (
     judge_spec,
     snapshot_from_rows,
 )
-from ..domain.gates import build_report_view as _build_report_view
 from ..errors import ApiError
+from ..integrations.mobile_perf import report_dict_for_judge as _build_report_view
 
 # test_runs 没有 device_profile 列：档案来自被租用资源的 resource_profiles.spec
 RUN_SQL = """
@@ -547,7 +547,7 @@ async def evaluate_run_original(
         device_profile=(run["profile_spec"] or run_profile),
         started_at=run["started_at"],
         stopped_at=run["ended_at"],
-        summary_rows=summary_rows,
+        summaries=summary_rows,
     )
     spec = judge_spec(
         baseline_name=f"run:{baseline_run['id']}",

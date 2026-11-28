@@ -10,6 +10,10 @@
 
 现有豁免（ALLOWED_UPWARD）记录尚未治理的上行依赖，每条带原因；只允许减少，
 新增需在 ADR 中说明。这样治理进度可见，且回归会立刻失败。
+
+经批准的例外（APPROVED_UPWARD）记录**长期保留**的上行依赖，每条带一句批准
+理由（指向领域规则 / ADR）。两张表在分层判定上同等放行；已不存在的例外同样
+必须从表里删掉。
 """
 
 from __future__ import annotations
@@ -42,9 +46,15 @@ LAYER_RANK = {
 }
 
 #: 尚未治理的上行依赖豁免：(文件相对 app/, 目标模块)。治理完成即从这里删除。
-ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
+ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset()
+
+#: 经批准、长期保留的上行依赖例外：(文件相对 app/, 目标模块)。每条带批准理由；
+#: 例外消失（如依赖被重构掉）时必须从这里删除。
+APPROVED_UPWARD: frozenset[tuple[str, str]] = frozenset(
     {
-        # domain.gates 的门禁判定调用 vendor 报告适配：待把适配结果注入判定。
+        # 批准理由：「阈值比较只在 vendor judge 里做」是 README 的领域规则，
+        # gates.load_judge 需要加载 vendor judge 才能构造判定器；反转它要给
+        # 门禁判定加注入参数，会把 vendor 细节扩散到所有调用方（2026-11-28 治理裁决）。
         ("domain/gates.py", "app.integrations.mobile_perf"),
     }
 )
@@ -110,7 +120,9 @@ def test_no_upward_layer_import() -> None:
         src_layer, dst_layer = _layer(source), _layer(target)
         if src_layer not in LAYER_RANK or dst_layer not in LAYER_RANK:
             continue
-        if LAYER_RANK[dst_layer] > LAYER_RANK[src_layer] and (path, target) not in ALLOWED_UPWARD:
+        if LAYER_RANK[dst_layer] > LAYER_RANK[src_layer] and (path, target) not in (
+            ALLOWED_UPWARD | APPROVED_UPWARD
+        ):
             violations.append(f"{path}:{line}  {_layer(source)} -> {dst_layer}  imports {target}")
     assert not violations, "低层不得 import 高层（新增上行依赖需先治理或记入 ADR）：\n" + "\n".join(
         violations
@@ -118,10 +130,15 @@ def test_no_upward_layer_import() -> None:
 
 
 def test_allowed_upward_list_has_no_stale_entries() -> None:
-    """豁免表只允许缩小：已不存在的上行依赖必须从表里删掉，否则豁免会掩盖之后的回归。"""
+    """豁免表只允许缩小：已不存在的上行依赖必须从表里删掉，否则豁免会掩盖之后的回归。
+
+    对 ALLOWED_UPWARD 与 APPROVED_UPWARD 同等检查：例外消失（依赖被重构掉）
+    时，表里的记录同样失效。
+    """
     live = {(path, target) for _, target, path, _ in _imports()}
-    stale = sorted(entry for entry in ALLOWED_UPWARD if entry not in live)
-    assert not stale, f"ALLOWED_UPWARD 含已不存在的豁免，请删除：{stale}"
+    for name, table in (("ALLOWED_UPWARD", ALLOWED_UPWARD), ("APPROVED_UPWARD", APPROVED_UPWARD)):
+        stale = sorted(entry for entry in table if entry not in live)
+        assert not stale, f"{name} 含已不存在的豁免，请删除：{stale}"
 
 
 def test_no_import_cycles() -> None:

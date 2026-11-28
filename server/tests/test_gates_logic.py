@@ -18,6 +18,7 @@ from app.integrations.mobile_perf import (
     MISSING_DEVICE_UNSUPPORTED,
     MISSING_METRIC_ABSENT,
     MetricRow,
+    report_dict_for_judge,
     summaries_from_report,
 )
 
@@ -395,12 +396,12 @@ def test_summaries_unparseable_profile_is_reported_not_guessed():
 
 def test_report_view_keeps_missing_metrics_out_of_summary():
     mapping = summaries_from_report(_report(items=["CPU", "Memory", "FPS", "GPU"]), vendor_src=VENDOR_SRC)
-    view = gates.build_report_view(
+    view = report_dict_for_judge(
         run_id="run-1",
         device_profile=mapping.device_profile,
         started_at="2026-10-25T10:00:00",
         stopped_at="2026-10-25T10:01:00",
-        summary_rows=[row.as_dict() for row in mapping.rows],
+        summaries=[row.as_dict() for row in mapping.rows],
     )
     assert "gpu_util_pct" not in view["metricsSummary"]
     assert any(item["metricKey"] == "gpu_util_pct" for item in view["missingMetrics"])

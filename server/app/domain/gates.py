@@ -7,9 +7,9 @@
    没测出来（样本不足 / 跨档案 / 指标缺失 / 策略缺失 / 运行未完成）。
 2. **阈值逻辑不重写**：所有比较运算都发生在
    vendor/mobile_perf/src/mobile_perf/judge.py 的 `judge()` 里。
-   本模块只做三件事：从 gate_policies.rules 构造 JudgeSpec、把
-   metric_summaries 行拼成 judge 认得的 report 视图、把 vendor 的
-   Verdict 映射成平台 reason_code / reason_text。
+   本模块只做两件事：从 gate_policies.rules 构造 JudgeSpec、把 vendor 的
+   Verdict 映射成平台 reason_code / reason_text。report 视图的组装在调用方
+   （services.analysis 直接调 integrations.mobile_perf.report_dict_for_judge）。
 3. **original 不可变**：original 行每组件唯一（DB 部分唯一索引 gate_one_original），
    改阈值只能新增 mode='reanalysis' 行，绝不 UPDATE original。
 
@@ -31,7 +31,6 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from ..integrations.mobile_perf import report_dict_for_judge
 from .profiles import ProfileNormalizationError, normalize_profile
 
 __all__ = [
@@ -50,7 +49,6 @@ __all__ = [
     "evaluation_fingerprint",
     "evaluation_hash",
     "gate_outcome",
-    "build_report_view",
     "judge_spec",
     "policy_rules_to_thresholds",
     "rules_fingerprint",
@@ -469,23 +467,3 @@ def evaluation_fingerprint(
 
 # evaluation_hash 是本模块对外的别名，API 与测试都用这个名字
 evaluation_hash = evaluation_fingerprint
-
-
-def build_report_view(
-    *,
-    run_id: str,
-    device_profile: str | None,
-    started_at: Any,
-    stopped_at: Any,
-    summary_rows: Iterable[Mapping[str, Any]],
-    extra: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
-    """metric_summaries 行 -> vendor judge 认得的 report 视图（薄封装）。"""
-    return report_dict_for_judge(
-        run_id=run_id,
-        device_profile=device_profile,
-        started_at=started_at,
-        stopped_at=stopped_at,
-        summaries=summary_rows,
-        extra=dict(extra) if extra else None,
-    )
