@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .config import formal_start_blocker, scheduler_enabled, settings
+from .config import APP_VERSION, formal_start_blocker, scheduler_enabled, settings
 from .db import get_session
 from .errors import ApiError, redact_sensitive
 from .routers import (
@@ -101,7 +101,7 @@ _install_windows_event_loop_policy()
 
 app = FastAPI(
     title="TestDock API",
-    version="0.1.0",
+    version=APP_VERSION,
     description="移动端 UI 自动化与性能测试平台",
     lifespan=lifespan,
     # 统一错误信封写进 OpenAPI：每个操作都声明可能返回的 4xx/5xx 形状。

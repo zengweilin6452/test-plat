@@ -18,6 +18,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 # Shared root configuration also feeds os.environ readers (runner and startup guards).
 load_dotenv(REPO_ROOT / ".env", override=False)
 
+#: 应用版本号唯一来源：FastAPI(version=...) 与 /capabilities 的 version 字段都引用它。
+#: 放在 config.py（最低层）而不是从包元数据读：未安装环境下读 pyproject 不可靠。
+APP_VERSION = "0.1.0"
+
 #: 允许的服务绑定地址（P1-03）：首期没有登录认证，API / Web 只能绑定回环。
 #: 未实现认证、Origin 校验与 CSRF 之前，任何非回环绑定一律启动失败；
 #: 未来要支持局域网访问，必须先补齐身份认证，而不是放开这个名单。

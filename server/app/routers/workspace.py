@@ -84,11 +84,10 @@ async def patch_workspace(
 
 @router.get("/capabilities", response_model=CapabilitiesOut)
 async def get_capabilities() -> dict[str, Any]:
-    from ..config import build_commit, fake_runner_enabled, settings
-    from ..main import app as fastapi_app
+    from ..config import APP_VERSION, build_commit, fake_runner_enabled, settings
 
     return {
-        "version": fastapi_app.version,
+        "version": APP_VERSION,
         "commit": build_commit(),
         "demo_mode": settings.demo_mode,
         "fake_runner_enabled": fake_runner_enabled(),
