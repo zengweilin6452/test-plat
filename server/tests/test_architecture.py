@@ -7,6 +7,8 @@
 2. app 内不得出现 import 循环。
 3. Android 包名形状只有 ``app.domain.identity.PACKAGE_NAME_RE`` 一个来源；
    任何模块不得再定义第二份包名正则。
+4. 控制面地址拼接（``"http://%s:%d" % (settings.host, ...)``）只有
+   ``app.domain.control.control_endpoint`` 一个来源；任何模块不得再拼第二份。
 
 现有豁免（ALLOWED_UPWARD）记录尚未治理的上行依赖，每条带原因；只允许减少，
 新增需在 ADR 中说明。这样治理进度可见，且回归会立刻失败。
@@ -180,6 +182,34 @@ def test_no_import_cycles() -> None:
         if node not in index:
             visit(node)
     assert not cycles, f"app 内出现 import 循环：{cycles}"
+
+
+# --------------------------------------------------------------------------- #
+# 控制面地址唯一来源
+# --------------------------------------------------------------------------- #
+#: 唯一允许拼接控制面地址的位置（rule 4）。
+CONTROL_URL_RULE_OWNER = "domain/control.py"
+
+
+def test_control_url_literal_has_single_source() -> None:
+    """控制面地址拼接（"http://%s:%d" 与 settings.host 同一行）只允许出现在 domain/control.py。
+
+    2026-11-28 治理前它有三份实现（debug_runtime / internal._expected_token /
+    spawn.build_spec），收敛到 domain.control.control_endpoint 后，任何模块再拼
+    第二份都会让 runner 与校验侧各说各话——这里直接拦下。按行扫描而非 AST：
+    地址拼接就是一行字面量，行级判据足够且换写法（f-string 除外）也能抓到。
+    """
+    hits: list[str] = []
+    for path in sorted(APP_ROOT.rglob("*.py")):
+        rel = path.relative_to(APP_ROOT).as_posix()
+        if rel == CONTROL_URL_RULE_OWNER:
+            continue
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if "http://%s:%d" in line and "settings.host" in line:
+                hits.append(f"{rel}:{lineno}")
+    assert not hits, f"控制面地址拼接出现第二份（唯一来源 {CONTROL_URL_RULE_OWNER}）：\n" + "\n".join(
+        hits
+    )
 
 
 # --------------------------------------------------------------------------- #
