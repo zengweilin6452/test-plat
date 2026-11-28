@@ -1,0 +1,135 @@
+# 架构治理进度（arch-governance）
+
+- 分支：`worktree-arch-governance`，基点 `14fa226`（本地 master）
+- 开始：2026-11-28
+- 约定：每批有效改进独立 commit；不 push、不合并、不开 PR（需用户另行授权）
+
+## 阶段 0：基线
+
+| 项 | 起点（14fa226 未改） | 当前 |
+| --- | --- | --- |
+| 后端 ruff | 通过 | 通过 |
+| 后端全量（含 PG） | 4 个错误码未登记 → 1 失败 | 842 通过 / 2 环境跳过 / 0 失败 |
+| 前端 typecheck | 通过 | 通过 |
+| 前端测试 | 99 通过 / 2 失败 | 101 通过 |
+| 前端 build | 通过 | 通过 |
+
+2 个跳过项：`test_03_code_copy::test_rejects_symlink_inside_source`、
+`test_import_and_finalize::test_import_rejects_symlink_escape_and_hidden_files`——
+当前 Windows 账户无创建符号链接特权，属环境限制，与 CI 口径一致。
+
+master 基线为红的原因（均来自未推送提交 `fdf753e`）：
+
+1. 新增 4 个错误码字面量未登记到 `ERROR_CODES`：`task_archived`、`resource_selection_mismatch`、
+   `debug_session_resource_mismatch`、`debug_cleanup_pending`。
+2. `TaskDrawer` 被连带删除「配置就绪 ≠ 设备就绪」说明。
+3. UI 自动化页的运行清单迁到执行中心后，`uiRunsEmptyCopy` 成为死代码，
+   `page-states.test.cjs` 仍要求 `UiPage` 调用 `pagePhase`。
+
+修复：登记错误码；恢复说明；删除死代码并把测试保护对象迁到 `ExecutionPage.RunHistory`。
+
+> 主检出另有 9 个未提交改动（`web/tests/page-states.test.cjs`、`query-scope.test.cjs` 等），
+> 未带入本 worktree。合并时 `page-states.test.cjs` 会冲突，需人工合并。
+
+## 阶段 1：架构地图
+
+### 后端分层（`server/app`，约 2.3 万行）
+
+```
+main / runtime            应用装配、运行终态化
+routers (22 个文件)       HTTP 路由          ← 最大：runs.py 1656 行、debug.py 1364 行
+services                  业务流程
+integrations              vendor / adb 适配（app 不得 import vendor）
+domain                    领域规则与 SQL
+schemas / errors / db / config / dependencies   基础层
+runner / scheduler / ws   子进程执行、调度、推送
+```
+
+### 依赖图发现（AST 扫描）
+
+上行依赖（低层 import 高层）共 8 处：
+
+| 来源 | 目标 | 根因 | 状态 |
+| --- | --- | --- | --- |
+| `domain/identity.py` | `services.builds` | 包名正则定义在服务层 | **已治理** |
+| `domain/gates.py`（3 处） | `integrations.mobile_perf` | 门禁判定调用 vendor 报告适配 | 待治理 |
+| `runner/spawn.py` | `routers.debug` | 会话关闭逻辑写在路由里 | 待治理 |
+| `runner/dispatch_runner.py` | `routers.debug_runtime` | 控制凭证读取写在路由里 | 待治理 |
+| `routers/workspace.py`、`routers/debug_runtime.py` | `main` | 反向读取 FastAPI 应用对象 | 待治理 |
+
+import 循环 1 个：`domain.identity ⇄ services.builds`（**已治理**，随上行依赖一并消除）。
+
+路由层直接 import 领域内部 9 处（`analyses`、`baselines`、`debug`、`gate_policies`）。
+
+路由层直接写 SQL：`runs.py` 29 处、`baselines.py` 12 处、`gate_policies.py` 10 处、
+`debug.py` 9 处等——业务查询散落在 HTTP 层，是「改一个概念要动多个文件」的主要来源。
+
+超过 200 行的函数 8 个：`sync_resources` 262、`run_readiness_check` 258、`_insert_run` 248、
+`finalize_run` 244、`evaluate_run_original` 237、`create_debug_session` 226、`dispatch_one` 216、
+`_report_view` 208。
+
+### 重复实现
+
+| 概念 | 平行实现 | 状态 |
+| --- | --- | --- |
+| Android 包名形状 | `services.builds.PACKAGE_NAME_RE`（权威）、`schemas._PACKAGE_NAME_RE`（死代码，正则不等价） | **已治理** |
+| 归档对象写入 | `object_archived`（项目 / 应用）、`task_archived`（任务） | 待确认是否合并 |
+| 前端应用 / 项目选择 | `store/app.ts` + `store/project.ts` 与 `store/effectiveContext.tsx` 各有一套 query key 与 storage key | 待治理 |
+
+### 前端（`web/src`，约 1.4 万行）
+
+- `DebugDrawer.tsx` 2355 行，单文件承载设备调试全部 UI 与交互。
+- `store/debugHandoff.ts` 反向依赖 `components/DebugDrawer`（取 `DebugTarget` 类型）。
+- `types.ts`（490 行）与 `api/types.ts`（619 行）两套类型并存，待核对是否重复。
+
+## 已完成批次
+
+### 批次 1：修复 master 基线（commit 1）
+
+见「阶段 0」。
+
+### 批次 2：包名规则唯一来源 + 架构守卫（commit 2）
+
+- 包名正则下沉到 `app/domain/identity.py`（它本身就是「应用标识」的领域规则，同时是防
+  adb shell 注入的安全白名单）；迁移 `services/builds.py`、`scheduler/dispatcher.py` 两个调用方；
+  删除 `schemas._PACKAGE_NAME_RE` 死常量与旧定义。
+- 消除唯一的 import 循环与 1 处上行依赖。
+- 新增 `server/tests/test_architecture.py`：
+  - 分层方向检查，带只减不增的豁免表 `ALLOWED_UPWARD`（现余 5 条）；
+  - 豁免表无过期项检查；
+  - import 循环检查；
+  - 包名规则唯一来源检查（按正则形状识别，不按变量名）；
+  - 检测器自检（6 条再定义写法必须抓到、3 条无关正则不得误判）；
+  - 权威正则拒绝命令注入的行为基线（此前该规则零测试覆盖）。
+- 验证：ruff 通过；受影响链路 97 项通过（含 PG 用例）；前端 typecheck / 101 测试 / build 通过。
+
+## 任务池（按价值 / 风险排序）
+
+| # | 任务 | 类型 | 风险 | 状态 |
+| --- | --- | --- | --- | --- |
+| 1 | 修复 master 红色基线 | 缺陷 | 低 | 完成 |
+| 2 | 包名规则唯一来源 + 架构守卫 | SSOT / 分层 | 低 | 完成 |
+| 3 | `runner → routers` 下沉：会话关闭、控制凭证读取移到 services | 分层 | 中 | 待做 |
+| 4 | `domain.gates → integrations` 反转：报告适配结果注入门禁判定 | 分层 | 中 | 待做 |
+| 5 | `routers → main` 反转：能力清单改由路由注册信息派生 | 分层 | 低 | 待做 |
+| 6 | 路由层 SQL 下沉到 domain / services（先 `runs.py`） | 分层 / 内聚 | 中高 | 待做 |
+| 7 | 前端 `store/app.ts`、`store/project.ts` 与 `effectiveContext` 的重复 key 归一 | SSOT | 中 | 待做 |
+| 8 | `types.ts` 与 `api/types.ts` 去重 | SSOT | 中 | 待调查 |
+| 9 | `store/debugHandoff` 的 `DebugTarget` 类型移出组件 | 分层 | 低 | 待做 |
+| 10 | `task_archived` 是否并入 `object_archived` | 契约 | 中 | 待确认 |
+| 11 | `DebugDrawer.tsx` 拆分（2355 行） | 内聚 | 中 | 待调查 |
+| 12 | 前端分层方向守卫（沿用后端 AST 守卫模式） | 防回归 | 低 | 待做 |
+
+## 待确认（产品 / 重大架构决策）
+
+1. **`task_archived` 是否并入 `object_archived`**：两者语义相同（对已归档对象做业务写入），
+   仅实体不同。合并可减少一个错误码，但会改变 `POST /runs` 对归档任务返回的 `code`，
+   属对外契约变更，前端或外部调用方若按 `task_archived` 判断会受影响。需确认是否可改。
+
+## 运行说明
+
+- worktree 内的便携 PostgreSQL 是从主检出复制到 `.runtime/pg17/pgsql`（888MB，不入库），
+  测试套件自起随机端口的临时实例，不触碰主检出的真实库。
+- 后端全量约 16 分钟；`conftest.py` 明确警告不能并发跑两份 pytest（临时实例端口互踩）。
+- 仓库文件为 LF 且 `attr/-text`：用脚本改写文件时必须 `write_bytes` 或指定 `newline="\n"`，
+  否则 Windows 上会写成 CRLF 产生整文件 diff。

@@ -28,6 +28,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..domain import leases as leases_mod
+from ..domain.identity import PACKAGE_NAME_RE
 from ..errors import ApiError, conflict, not_found
 from ..integrations import devices as adb_integration
 
@@ -36,8 +37,6 @@ IDENTITY_LEASE_SECONDS = 30
 #: 单条只读 adb 命令超时（秒）。
 IDENTITY_COMMAND_TIMEOUT_S = 15.0
 
-#: 只接受 Android 包名形状；命令用 argv 列表执行，这里仍做白名单校验。
-PACKAGE_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$")
 _VERSION_CODE_RE = re.compile(r"\bversionCode=(\d+)\b")
 _VERSION_NAME_RE = re.compile(r"\bversionName=([^\s]+)")
 

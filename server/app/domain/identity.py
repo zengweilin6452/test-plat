@@ -3,8 +3,8 @@
 身份规则（ADR-0001）：
 - 项目编码创建时去空白并统一小写，1–60 位 [a-z0-9-]，首位字母或数字，创建后不可修改；
 - 显示名称去空白后 1–60 字符，可修改；
-- 应用：所属项目、目标端、标识创建后不可修改；新建仅开放 android（沿用
-  services/builds.PACKAGE_NAME_RE 的包名形状校验）；历史 iOS/Web 数据保持可读。
+- 应用：所属项目、目标端、标识创建后不可修改；新建仅开放 android（包名形状校验见
+  PACKAGE_NAME_RE）；历史 iOS/Web 数据保持可读。
 - 归档不是删除：唯一键被归档记录继续占用；重复归档/恢复幂等返回稳定结果。
 
 归档守卫（规格 §5.2）：
@@ -32,7 +32,6 @@ from ..errors import (
     not_found,
     object_archived,
 )
-from ..services.builds import PACKAGE_NAME_RE
 
 #: 显示名称长度边界（规格 §4，前后端一致）
 NAME_MIN_LEN = 1
@@ -40,6 +39,11 @@ NAME_MAX_LEN = 60
 
 #: 项目编码：1–60 位小写字母/数字/短横线，首位字母或数字（创建时已去空白、转小写）
 PROJECT_CODE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,59}$")
+
+#: Android 包名的唯一权威形状（应用标识校验、构建登记、设备身份读取、运行前复核共用）。
+#: 它同时是一道安全白名单：包名会被拼入 `adb shell` 的只读命令，任何调用方在拼接前
+#: 都必须用它校验。每段以字母开头，其后为字母 / 数字 / 下划线，至少两段。
+PACKAGE_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$")
 
 #: 本轮新建应用仅开放的目标端；iOS/Web 历史数据保持可读
 CREATABLE_PLATFORMS: frozenset[str] = frozenset({"android"})
@@ -81,7 +85,7 @@ def validate_project_code(value: Any) -> str:
 
 
 def validate_package_identifier(value: Any) -> str:
-    """Android 应用标识沿用既有包名白名单（services/builds.PACKAGE_NAME_RE）。"""
+    """Android 应用标识必须是合法包名形状（PACKAGE_NAME_RE）。"""
     identifier = normalize_name(value)
     if PACKAGE_NAME_RE.match(identifier) is None:
         raise bad_request(

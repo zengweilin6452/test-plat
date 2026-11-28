@@ -1,0 +1,288 @@
+"""架构守卫：后端分层方向、包名规则唯一来源。
+
+规则（与 server/app 各层职责一致）：
+
+1. 依赖只能自上而下：routers → services → integrations → domain → schemas / 基础层。
+   低层不得 import 高层；函数内延迟 import 同样计入（延迟只是规避循环的手段，不是许可）。
+2. app 内不得出现 import 循环。
+3. Android 包名形状只有 ``app.domain.identity.PACKAGE_NAME_RE`` 一个来源；
+   任何模块不得再定义第二份包名正则。
+
+现有豁免（ALLOWED_UPWARD）记录尚未治理的上行依赖，每条带原因；只允许减少，
+新增需在 ADR 中说明。这样治理进度可见，且回归会立刻失败。
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+APP_ROOT = Path(__file__).resolve().parents[1] / "app"
+PACKAGE = "app"
+
+#: 层级：数值越小越底层。未列出的顶层模块不参与分层判定。
+LAYER_RANK = {
+    "deployment": 0,
+    "contract": 0,
+    "config": 0,
+    "db": 0,
+    "dependencies": 0,
+    "errors": 0,
+    "schemas": 1,
+    "domain": 2,
+    "integrations": 3,
+    "runner": 4,
+    "scheduler": 4,
+    "services": 4,
+    "ws": 4,
+    "routers": 5,
+    "runtime": 6,
+    "main": 7,
+}
+
+#: 尚未治理的上行依赖豁免：(文件相对 app/, 目标模块)。治理完成即从这里删除。
+ALLOWED_UPWARD: frozenset[tuple[str, str]] = frozenset(
+    {
+        # domain.gates 的门禁判定调用 vendor 报告适配：待把适配结果注入判定。
+        ("domain/gates.py", "app.integrations.mobile_perf"),
+        # runner 反向调用路由模块里的会话关闭 / 控制凭证读取：待下沉到 services。
+        ("runner/spawn.py", "app.routers.debug"),
+        ("runner/dispatch_runner.py", "app.routers.debug_runtime"),
+        # routers 反向读取 FastAPI 应用对象：待改为从路由注册信息派生。
+        ("routers/workspace.py", "app.main"),
+        ("routers/debug_runtime.py", "app.main"),
+    }
+)
+
+#: 「点分标识符形状」判据：一个捕获分组，以转义点开头、后跟字母类（``[A-Za-z]`` / ``\\w``）、
+#: 带重复量词，即 ``(\. [字母类] ...)+`` ——「点分隔、每段以字母开头」的规则都长这样。
+#: 按形状识别而不是按变量名识别：换名字、换字符类写法、放进类体或 if/try 块里再定义
+#: 一份同样会被发现。不匹配非捕获的数字段分组（系统版本号的 ``(?:\.[0-9]+)*``）。
+#:
+#: 用 re.escape 与拼接构造，不手写反斜杠层数（手写版曾两次写错并让守卫静默失效）。
+_ESCAPED_DOT = re.escape("\\.")
+_CHAR_CLASS = r"\[[^\]]+\]"
+_DOTTED_IDENTIFIER_SHAPE = re.compile(
+    r"\(" + _ESCAPED_DOT + r"(?:\\w|" + _CHAR_CLASS + r")[^)]*\)[+*]"
+)
+
+#: 唯一允许定义包名形状规则的位置。
+PACKAGE_NAME_RULE_OWNER = "domain/identity.py:PACKAGE_NAME_RE"
+
+
+# --------------------------------------------------------------------------- #
+# import 图
+# --------------------------------------------------------------------------- #
+def _module_name(path: Path) -> str:
+    return PACKAGE + ("." + ".".join(path.relative_to(APP_ROOT).with_suffix("").parts)).rstrip(".")
+
+
+def _layer(module: str) -> str:
+    parts = module.split(".")
+    return parts[1] if len(parts) > 1 else parts[0]
+
+
+def _imports() -> list[tuple[str, str, str, int]]:
+    """返回 (来源模块, 目标模块, 文件相对路径, 行号)，只含 app 内部 import。"""
+    files = sorted(APP_ROOT.rglob("*.py"))
+    known = {_module_name(path) for path in files}
+    found: list[tuple[str, str, str, int]] = []
+    for path in files:
+        source = _module_name(path)
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            if node.level == 0:
+                target = node.module or ""
+                if not target.startswith(PACKAGE):
+                    continue
+            else:
+                base = source.split(".")[: len(source.split(".")) - node.level]
+                target = ".".join(base) + (f".{node.module}" if node.module else "")
+            while target and target not in known:
+                if "." not in target:
+                    break
+                target = target.rsplit(".", 1)[0]
+            if target in known and target != source:
+                found.append((source, target, path.relative_to(APP_ROOT).as_posix(), node.lineno))
+    return found
+
+
+def test_no_upward_layer_import() -> None:
+    violations: list[str] = []
+    for source, target, path, line in _imports():
+        src_layer, dst_layer = _layer(source), _layer(target)
+        if src_layer not in LAYER_RANK or dst_layer not in LAYER_RANK:
+            continue
+        if LAYER_RANK[dst_layer] > LAYER_RANK[src_layer] and (path, target) not in ALLOWED_UPWARD:
+            violations.append(f"{path}:{line}  {_layer(source)} -> {dst_layer}  imports {target}")
+    assert not violations, "低层不得 import 高层（新增上行依赖需先治理或记入 ADR）：\n" + "\n".join(
+        violations
+    )
+
+
+def test_allowed_upward_list_has_no_stale_entries() -> None:
+    """豁免表只允许缩小：已不存在的上行依赖必须从表里删掉，否则豁免会掩盖之后的回归。"""
+    live = {(path, target) for _, target, path, _ in _imports()}
+    stale = sorted(entry for entry in ALLOWED_UPWARD if entry not in live)
+    assert not stale, f"ALLOWED_UPWARD 含已不存在的豁免，请删除：{stale}"
+
+
+def test_no_import_cycles() -> None:
+    edges: dict[str, set[str]] = {}
+    for source, target, _, _ in _imports():
+        edges.setdefault(source, set()).add(target)
+
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    cycles: list[list[str]] = []
+    counter = 0
+
+    def visit(node: str) -> None:
+        nonlocal counter
+        index[node] = low[node] = counter
+        counter += 1
+        stack.append(node)
+        on_stack.add(node)
+        for nxt in sorted(edges.get(node, ())):
+            if nxt not in index:
+                visit(nxt)
+                low[node] = min(low[node], low[nxt])
+            elif nxt in on_stack:
+                low[node] = min(low[node], index[nxt])
+        if low[node] == index[node]:
+            component: list[str] = []
+            while True:
+                member = stack.pop()
+                on_stack.discard(member)
+                component.append(member)
+                if member == node:
+                    break
+            if len(component) > 1:
+                cycles.append(sorted(component))
+
+    for node in sorted(edges):
+        if node not in index:
+            visit(node)
+    assert not cycles, f"app 内出现 import 循环：{cycles}"
+
+
+# --------------------------------------------------------------------------- #
+# 包名规则唯一来源
+# --------------------------------------------------------------------------- #
+def _unwrap_re_compile(node: ast.expr) -> ast.expr:
+    """re.compile(PATTERN) / re.compile(PATTERN, flags) 取出 PATTERN；其他原样返回。"""
+    if isinstance(node, ast.Call) and node.args and _is_re_compile(node.func):
+        return node.args[0]
+    return node
+
+
+def _is_re_compile(func: ast.expr) -> bool:
+    return (isinstance(func, ast.Attribute) and func.attr == "compile") or (
+        isinstance(func, ast.Name) and func.id == "compile"
+    )
+
+
+def _iter_regex_assignments(tree: ast.AST) -> list[tuple[str, ast.Constant]]:
+    """任意深度（模块 / 类 / if / try 内）的正则字符串赋值：返回 (目标名, 模式串)。"""
+    found: list[tuple[str, ast.Constant]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        else:
+            continue
+        value = _unwrap_re_compile(value)
+        if not (isinstance(value, ast.Constant) and isinstance(value.value, str)):
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name):
+                found.append((target.id, value))
+    return found
+
+
+def _dotted_identifier_rules(source: str) -> list[str]:
+    """一段源码里按形状判定为包名规则的赋值目标名。"""
+    return [
+        name
+        for name, pattern in _iter_regex_assignments(ast.parse(source))
+        if _DOTTED_IDENTIFIER_SHAPE.search(pattern.value)
+    ]
+
+
+def _package_name_patterns() -> list[str]:
+    """app/ 里所有按形状判定为包名规则的赋值：``文件:变量名``。"""
+    found: list[str] = []
+    for path in sorted(APP_ROOT.rglob("*.py")):
+        rel = path.relative_to(APP_ROOT).as_posix()
+        found.extend(f"{rel}:{name}" for name in _dotted_identifier_rules(path.read_text(encoding="utf-8")))
+    return found
+
+
+def test_package_name_rule_has_single_source() -> None:
+    """包名规则是安全白名单（防注入 adb shell），只能有一个权威定义。"""
+    owners = _package_name_patterns()
+    assert owners == [PACKAGE_NAME_RULE_OWNER], f"包名正则出现多份定义或缺失：{owners}"
+
+
+def test_package_name_detector_catches_redefinitions() -> None:
+    """检测器自身的变异测试：换名字、换写法、换位置再定义一份都必须被抓到。
+
+    守卫测试最怕「看起来通过、其实什么都没查」；这里不依赖源码树，直接把违规片段
+    喂给检测逻辑。首个片段就是仓库里真实存在过的第二份定义
+    （schemas._PACKAGE_NAME_RE，2026-11-28 治理时删除）——它的正则与权威版本并不等价
+    （``\\w`` 接受 Unicode 字母与数字）。
+    """
+    # 片段一律用 raw 字面量 + ast.parse 实际解析：喂给检测器的就是这里写出的源码。
+    redefinitions = [
+        # 仓库里真实存在过的第二份定义（schemas._PACKAGE_NAME_RE）：字符类写法不同，形状相同
+        r'''_PACKAGE_NAME_RE = r"^[a-zA-Z]\w*(\.[a-zA-Z]\w*)+$"''',
+        r'''APP_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$")''',  # 换名字
+        r'''_PKG = __import__("re").compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$")''',
+        r'''PKG: object = r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$"''',  # 带类型注解
+        'if True:\n    _PKG = re.compile(r"^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$")',  # if 块内
+        'class X:\n    _PKG = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")',  # 类体内
+    ]
+    parsed = [_iter_regex_assignments(ast.parse(snippet)) for snippet in redefinitions]
+    # 自检：片段必须确实被解析成「名字 + 含转义点的正则」，否则下面的断言是空转
+    assert all(name and r"\." in pattern.value for hits in parsed for name, pattern in hits), parsed
+    for index, snippet in enumerate(redefinitions):
+        assert _dotted_identifier_rules(snippet), f"变异 {index} 未被检测器抓到：{snippet}"
+
+    # 反例：形状不同的正则不得被误判。
+    harmless = [
+        # 系统版本号：点后是数字段且为非捕获分组（真实存在于 domain/profiles.py）
+        r'''_OS_PATTERN = re.compile(r"^\s*(?P<os>android|ios|ipados|harmonyos|web)\s*[-_/ ]?\s*(?P<version>[0-9]+(?:\.[0-9]+)*)?\s*$")''',
+        r'''PROJECT_CODE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,59}$")''',  # 不含点分段
+        r'''_VERSION_CODE_RE = re.compile(r"\bversionCode=(\d+)\b")''',  # 未锚定
+    ]
+    for snippet in harmless:
+        assert not _dotted_identifier_rules(snippet), f"误判了无关正则：{snippet}"
+
+
+def test_package_name_rule_rejects_shell_injection() -> None:
+    """权威正则的行为基线：合法包名通过，命令注入与畸形输入一律拒绝。"""
+    from app.domain.identity import PACKAGE_NAME_RE
+
+    for valid in ("com.example.app", "a.b", "com.example.App_1.alpha2"):
+        assert PACKAGE_NAME_RE.match(valid), valid
+    for invalid in (
+        "com.example.app; reboot",  # 命令分隔
+        "com.example.app&&id",  # 命令拼接
+        "com.example.app`id`",  # 命令替换
+        "$(id).example",  # 命令替换
+        "1com.example",  # 段以数字开头
+        "_com.example",  # 段以下划线开头
+        "com..example",  # 空段
+        ".com.example",
+        "com.example.",
+        "single",  # 少于两段
+        "com.例子",  # 非 ASCII
+        "",
+    ):
+        assert PACKAGE_NAME_RE.match(invalid) is None, invalid

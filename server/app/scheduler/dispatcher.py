@@ -44,6 +44,7 @@ from ..db import get_sessionmaker
 from ..domain import events as events_mod
 from ..domain import leases as leases_mod
 from ..domain import runs as runs_mod
+from ..domain.identity import PACKAGE_NAME_RE
 from ..domain.templates import pinned_templates, verify_template_pins
 from ..integrations import leases as local_leases
 from ..runner import dispatch_runner
@@ -231,8 +232,6 @@ async def _verify_build_identity(run_id: str, *, serial: str) -> dict[str, Any]:
     package = str(declared["package_name"])
     # 包名进的是 `adb shell "<命令>"` 的单个参数：必须先按包名白名单校验，
     # 否则基准里被写入的 `; reboot` 之类会被设备端 shell 解释执行（只读边界）。
-    from ..services.builds import PACKAGE_NAME_RE
-
     if PACKAGE_NAME_RE.match(package) is None:
         return {
             "verdict": "unreadable",

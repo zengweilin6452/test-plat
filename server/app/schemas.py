@@ -221,8 +221,6 @@ Platform = Literal["android", "ios", "web"]
 #: DB 里叫 test_type，文档里叫 module，取值一致
 TestType = Literal["ui", "performance", "joint"]
 
-_PACKAGE_NAME_RE = r"^[a-zA-Z]\w*(\.[a-zA-Z]\w*)+$"
-
 
 class TaskCreateIn(BaseModel):
     """POST /tasks 请求体。
