@@ -27,7 +27,7 @@ wc -l < tests/test_architecture.py
 - 前 186 行保留，接附件全文，接原文件第 213 行起。
 - 写文件用二进制或指定 `newline="\n"`。
 
-替换后立刻核对三件事，任何一件对不上就回滚重做：
+替换后立刻核对四件事，任何一件对不上就回滚重做：
 ```bash
 wc -l < tests/test_architecture.py
 ```
