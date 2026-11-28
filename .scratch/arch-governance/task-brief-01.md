@@ -62,12 +62,17 @@ python -m pytest tests --collect-only -q -p no:cacheprovider -o addopts="" | tai
 ```bash
 python -m pytest tests/test_architecture.py -p no:cacheprovider -o addopts="" -q | tail -1
 ```
-`7 passed`，且 `ALLOWED_UPWARD` 为空集
+至少 `7 passed`、0 失败，且 `ALLOWED_UPWARD` 为空集
+
+```bash
+python -m pytest tests --collect-only -q -p no:cacheprovider -o addopts="" | tail -2
+```
+至少 `851 tests collected`
 
 ```bash
 python -m pytest tests -p no:cacheprovider -o addopts="" -q | tail -1
 ```
-`843 passed, 2 skipped`（全量约 16 分钟，0 失败）
+0 失败，`2 skipped`（只有那 2 个符号链接特权用例可跳过；全量约 16 分钟）
 
 ```bash
 python -m ruff check . && python ../scripts/export_openapi.py --check
