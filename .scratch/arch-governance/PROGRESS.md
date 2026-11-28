@@ -113,13 +113,13 @@ import 循环 1 个：`domain.identity ⇄ services.builds`（**已治理**，�
 | 4 | `runner → routers`：控制面地址与令牌 3 份实现收成 `domain/control.control_endpoint`，删除 `debug_runtime.py` | SSOT / 分层 | 中 | 完成（`3b32458`） |
 | 5 | `routers → main`：版本号提为 `config.APP_VERSION` 唯一来源 | SSOT / 分层 | 低 | 完成（`c2afe9e`） |
 | 6 | `domain.gates`：`build_report_view` 纯转发删除；`load_judge` 2 处经批准保留 | 分层 | 低 | 完成（`050a203`） |
-| 7 | 路由层 SQL 下沉到 domain / services（先 `runs.py`，29 处） | 分层 / 内聚 | 中高 | 待调查 |
+| 7 | 路由层 SQL 下沉到 domain / services | 分层 / 内聚 | — | **调研后不立项**（逐条核对后多数不是重复；理由见第三轮调研结论） |
 | 8 | 前端 `store/app.ts`、`store/project.ts` 是死代码（被 `effectiveContext` 取代后未删），删除 | 删除 | 低 | 完成（`bea2d54`） |
 | 9 | `types.ts` 与 `api/types.ts` 去重 | SSOT | — | **已核实不是重复（同名导出 0），关闭** |
 | 10 | `store/debugHandoff` 的 `DebugTarget` 类型移到 store 与组件共同的下层（`lib/`） | 分层 | 低 | 完成（`b632612`） |
-| 11 | `DebugDrawer.tsx` 拆分（2355 行） | 内聚 | 中 | 待调查 |
+| 11 | `DebugDrawer.tsx` 拆分（2355 行） | 内聚 | 高 | **调研后暂不立项**（预览与会话生命周期经 ref 和时序耦合，需先补 WebSocket 时序测试） |
 | 12 | 前端分层方向守卫（沿用后端 AST 守卫模式） | 防回归 | 低 | 完成（`baae701`） |
-| 13 | 加强 `test_control_url_literal_has_single_source`：现按行匹配 `%` 格式，f-string 拼地址抓不到 | 防回归 | 低 | 待做 |
+| 13 | 加强 `test_control_url_literal_has_single_source`：现按行匹配 `%` 格式，f-string 拼地址抓不到 | 防回归 | 低 | 任务书 03 |
 
 ## 分工（2026-11-28 用户调整）
 
@@ -132,6 +132,39 @@ import 循环 1 个：`domain.identity ⇄ services.builds`（**已治理**，�
 | `acceptance-checklist-01.md` | 任务书 01 的验收抽查（执行者不可见） | 验收通过（2026-11-28） |
 | `task-brief-02.md` | 任务 8、10、12（前端死文件、共享契约、分层守卫） | 执行 Agent 完成（3 个 commit，`bea2d54`、`baae701`、`b632612`） |
 | `acceptance-checklist-02.md` | 任务书 02 的验收抽查（执行者不可见） | 验收通过（2026-11-28） |
+| `task-brief-03.md` | 任务 13（后端地址守卫加强） | 待执行 |
+| `acceptance-checklist-03.md` | 任务书 03 的验收抽查（执行者不可见） | 待验收 |
+
+### 第三轮调研结论（2026-11-28）
+
+| 候选 | 结论 | 依据 |
+| --- | --- | --- |
+| 路由层 SQL 下沉（任务 7） | **不立项** | 见下 |
+| `DebugDrawer.tsx` 拆分（任务 11） | **不立项** | 见下 |
+| 后端地址守卫加强（任务 13） | **立项**（任务书 03） | 实测旧守卫漏报、新守卫抓到 |
+
+**路由层 SQL 下沉不立项的理由。** AST 统计：`routers/` 共 61 条 SQL，其中 50 条只读、6 增、5 改。
+逐条核对 `runs.py` 的 24 条后，绝大多数不是重复：
+- 按 id 读 state 的 3 处语义各异——`_project_of` 找不到抛 404、`cancel_run` 用 `.scalar_one()`、`import_run` 读两列。
+  合并需给一个函数配三种失败语义，比三行原代码更复杂。
+- 真正重复的只有幂等查询 1 组（`SELECT id, revision_id ... request_key`，3 处逐字相同）。
+- 最大的两块（`_insert_run` 248 行、`_report_view` 208 行）是整体函数搬家，不是 SQL 治理。
+- 调查中发现任务线（`task_request_keys` 表，迁移 0005）与运行线（`test_runs.request_key` 唯一约束）
+  是两套幂等机制，但**语义不同且是有意的**：任务线带 fingerprint，同键不同内容返回 409；运行线不报冲突。
+  统一两者会悄悄改变运行提交的幂等语义，属「为形式统一而合并语义不同的概念」，不做。
+- 之前「29 处」的粗数高估了这块的价值。
+
+**`DebugDrawer` 拆分不立项的理由。** 2347 行里一个组件占 2133 行：39 个 state、23 个 ref、15 个 effect。
+按职责可分成 6 簇，文本统计显示跨簇 setter 调用为 0，一度看起来可拆。但读代码后发现「预览」那段的
+effect 同时管理会话簇的 `wsStatus`、`wsNotice`、`wsAttempt` 与 `closingRef`、`sessionRef`，
+并与 `handleClose` 通过 `closingRef` 有微妙的时序约定（`PROGRESS.md` 记录过这里出过真实缺陷）。
+耦合是通过 ref 和时序发生的，文本统计的「9 行交叉」严重低估。现有测试覆盖不到 WebSocket 时序，
+typecheck 与测试通过也不能证明没引入回归。需要先补时序测试才谈得上拆分。
+
+**任务书 03 的依据。** 旧守卫按行匹配 `"http://%s:%d"`。同一个 f-string 注入：旧守卫 `1 passed`（漏报），
+新守卫 `1 failed` 并指出位置。新判据按含义：同一条语句里既有 URL 字面量、又读取
+`settings.host` / `settings.port`；用 AST 排除 docstring。自检 11 种写法必须抓到、9 种合法写法不得误报。
+参考实现在仓库外的副本上验证：8 项通过。
 
 ### 任务书 02 验收记录（2026-11-28）
 
