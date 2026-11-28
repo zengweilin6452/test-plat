@@ -41,6 +41,11 @@ if sys.platform == "win32":
     _asyncio.set_event_loop_policy(_asyncio.WindowsSelectorEventLoopPolicy())
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+# 测试固定副本必须与共享 data/ 隔离；_p3_common 会在收集后的测试执行期写入此目录。
+# 每次 pytest 进程使用独立目录，结束时只删除本次创建的目录。
+_CODE_COPIES_ROOT = REPO_ROOT / ".runtime" / f"test-code-copies-{uuid.uuid4().hex}"
+_ORIGINAL_CODE_COPIES_DIR = os.environ.get("TESTDOCK_CODE_COPIES_DIR")
+os.environ["TESTDOCK_CODE_COPIES_DIR"] = str(_CODE_COPIES_ROOT)
 PG_BIN = REPO_ROOT / ".runtime" / "pg17" / "pgsql" / "bin"
 # 固定端口会让并发的两份 pytest（Lead 跑全量、我这边单跑）互相踩 socket：
 # 第二份 initdb 失败 -> pg_ctl 起在别人的数据目录上 -> 直接把手上的实例踹掉。
@@ -265,6 +270,11 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_unconfigure(config: pytest.Config) -> None:
     if _STATE["owned"]:
         _stop_temp_instance()
+    shutil.rmtree(_CODE_COPIES_ROOT, ignore_errors=True)
+    if _ORIGINAL_CODE_COPIES_DIR is None:
+        os.environ.pop("TESTDOCK_CODE_COPIES_DIR", None)
+    else:
+        os.environ["TESTDOCK_CODE_COPIES_DIR"] = _ORIGINAL_CODE_COPIES_DIR
     _STATE["dsn"] = None
     _STATE["owned"] = False
 
