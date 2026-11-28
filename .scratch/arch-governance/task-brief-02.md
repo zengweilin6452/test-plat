@@ -18,7 +18,7 @@ npm test 2>&1 | grep -E "^ℹ (tests|pass|fail|skipped)"
 
 - 核验后先写 `.scratch/arch-governance/executor-PROGRESS-02.md`（不超过 10 行：理解的目标、顺序、最大风险），再动工。
 
-## 要做的 3 件事（按序，每件一个 commit）
+## 要做的 3 件事（每件一个 commit；实际顺序是 1 → 3 → 2，原因见「防回归检查」）
 
 **1. 删除死文件 `web/src/store/app.ts`、`web/src/store/project.ts`**
 它们导出的符号在产品代码和测试里零引用。直接删两个文件即可，不用改别的。
@@ -40,7 +40,8 @@ npm test 2>&1 | grep -E "^ℹ (tests|pass|fail|skipped)"
 
 ## 防回归检查
 第 3 件的守卫自己带自检：用一棵虚构文件树验证「6 条反向 import 必须报出、9 条合法方向不得误报」，不依赖真实源码。
-额外做一次并贴输出：第 3 件之前先单独跑这个守卫文件，主测试必须**失败**并指出 `store\debugHandoff.ts:6`；做完第 2 件再跑必须通过。两段输出都贴进进度文件。
+另需证明它在真实代码上会响，所以**第 3 件先于第 2 件做**，顺序是：删死文件 → 复制守卫并跑一次 → 改类型依赖 → 再跑一次。
+第一次跑守卫，主测试必须**失败**并指出 `store\debugHandoff.ts:6`；改完类型依赖再跑必须通过。两段输出都贴进进度文件。
 
 ## 不许（违反即不合格）
 - 不许改任何页面行为：`DebugTarget` 的字段、名字、可选性一个都不动。不改 `effectiveContext.tsx` 除最后那行别名以外的任何内容。
