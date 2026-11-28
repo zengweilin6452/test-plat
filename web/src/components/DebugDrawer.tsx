@@ -203,6 +203,8 @@ interface DebugDrawerProps {
   target: DebugTarget | null
   /** 可调设备清单（原型 toolbar 的设备下拉；ready 设备） */
   devices: ResourceRecord[]
+  devicesLoading?: boolean
+  deviceListError?: ReturnType<typeof describeError> | null
   /** toolbar 下拉切换调试设备 */
   onTargetChange: (target: DebugTarget | null) => void
   onClose: () => void
@@ -213,7 +215,7 @@ interface DebugDrawerProps {
   onFocusChange?: (next: boolean) => void
 }
 
-export function DebugDrawer({ open, target, devices, onTargetChange, onClose, onSessionChange, focus = false, onFocusChange }: DebugDrawerProps) {
+export function DebugDrawer({ open, target, devices, devicesLoading = false, deviceListError = null, onTargetChange, onClose, onSessionChange, focus = false, onFocusChange }: DebugDrawerProps) {
   const toast = useToast()
   const queryClient = useQueryClient()
 
@@ -1552,7 +1554,7 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
           }}
         >
           {target && !devices.some((device) => device.id === target.resourceId) ? <option value={target.resourceId}>{target.label} · 当前调试设备</option> : null}
-          {!target && devices.length === 0 ? <option value="">没有可调试设备</option> : null}
+          {!target && devices.length === 0 ? <option value="">{devicesLoading ? '正在加载设备…' : deviceListError ? '设备列表暂不可用' : '没有可调试设备'}</option> : null}
           {devices.map((device) => {
             // 原型口径：name / os；档案缺失时如实回落设备编号
             const os = device.profile?.os_name
@@ -1565,7 +1567,7 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
             )
           })}
         </select>
-        <Badge tone={target ? 'green' : 'gray'} dot>{target ? '可用' : '无设备'}</Badge>
+        <Badge tone={target ? 'green' : deviceListError ? 'red' : 'gray'} dot>{target ? '可用' : devicesLoading ? '加载中' : deviceListError ? '不可用' : '无设备'}</Badge>
         {/* 会话身份如实显示：实际 adb serial + 会话状态 + WS 连接状态 */}
         <span className="small muted mono" title="设备 serial">{target ? target.serial : '—'}</span>
         <span className="small muted">
@@ -1748,7 +1750,13 @@ export function DebugDrawer({ open, target, devices, onTargetChange, onClose, on
         ) : null}
         {!target && !createMutation.isPending ? (
           <div className="mb">
-            {devices.length === 0 ? (
+            {devicesLoading ? (
+              <Empty loading icon="layers" title="正在加载可调试设备" description="正在请求 /api/v1/resources；返回前不判断设备是否可用。" />
+            ) : deviceListError ? (
+              <Notice tone="red" title={'设备列表读取失败（' + deviceListError.code + '）'}>
+                {deviceListError.message}
+              </Notice>
+            ) : devices.length === 0 ? (
               <Notice tone="amber" title="没有可调试设备">
                 当前没有 ready 的 Android 设备；请先到「执行资源」同步设备池，再回到本页。
               </Notice>

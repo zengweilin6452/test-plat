@@ -18,7 +18,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api, describeError } from '../api/client'
 import { fetchRuns } from '../api/endpoints'
-import { useEffectiveContext } from '../store/effectiveContext'
+import { scopeKey, useEffectiveContext } from '../store/effectiveContext'
 import { StatusBadge } from '../components/Badge'
 import { Button, LinkButton } from '../components/Button'
 import { PageHeading } from '../components/Card'
@@ -76,6 +76,12 @@ export function reportsEmptyCopy(phase: PagePhase, filtered: boolean): { title: 
 }
 
 export function ReportsPage() {
+  const ctx = useEffectiveContext()
+  const { targetScope } = useTargetScope()
+  return <ScopedReportsPage key={`${scopeKey(ctx.projectId, ctx.appId)}:${targetScope}`} />
+}
+
+function ScopedReportsPage() {
   const { targetScope, setTargetScope } = useTargetScope()
   const ctx = useEffectiveContext()
   const [activeRun, setActiveRun] = useState<RunRecord | null>(null)
@@ -89,7 +95,7 @@ export function ReportsPage() {
   const cursor = pages.length > 0 ? pages[pages.length - 1] : null
 
   const runsQuery = useQuery({
-    queryKey: ['runs', 'reports', targetScope, keyword, module, cursor, ctx.projectId],
+    queryKey: ['runs', 'reports', targetScope, keyword, module, cursor, ctx.projectId, ctx.appId],
     queryFn: ({ signal }) =>
       fetchRuns(targetScope, 50, signal, {
         state: 'completed',
@@ -97,6 +103,7 @@ export function ReportsPage() {
         test_type: module || undefined,
         cursor: cursor ?? undefined,
         project_id: ctx.projectId,
+        application_id: ctx.appId ?? undefined,
       }),
     retry: false,
   })
@@ -142,10 +149,7 @@ export function ReportsPage() {
       <PageHeading title="报告中心" description="保留每次运行的原始结论，从结果回到证据。" />
       <ContextBar
         scope={targetScope}
-        onScopeChange={(scope) => {
-          setTargetScope(scope)
-          setPages([])
-        }}
+        onScopeChange={setTargetScope}
       />
 
       <div className="mb">
