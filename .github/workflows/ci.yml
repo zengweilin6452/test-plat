@@ -72,6 +72,11 @@ jobs:
           # runner 模板库链路经 vendor imaging（engine.py 顶层导入 cv2）；
           # 缺装会让模板库测试 ModuleNotFoundError（2026-11-14 全量预演实测）。
           python -m pip install opencv-python-headless numpy
+      - name: Agent worktree lifecycle safety tests
+        shell: bash
+        run: |
+          python -m ruff check --config server/pyproject.toml scripts/worktree_lifecycle.py scripts/test_worktree_lifecycle.py
+          python scripts/test_worktree_lifecycle.py
       - name: 静态检查（ruff：app/ 与 runner_pkg/）
         working-directory: server
         run: python -m ruff check .

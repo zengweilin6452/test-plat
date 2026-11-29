@@ -1,9 +1,9 @@
 # 架构降熵治理进度
 
 **更新日期：** 2026-11-29
-**治理分支：** refactor/architecture-entropy-20261128
-**治理工作区：** D:/workspace/claudecode-test/testplat-auto-entropy
-**起始基线：** master @ 0ff3269
+**治理分支：** feat/worktree-lifecycle-governance
+**治理工作区：** D:/workspace/claudecode-test/testplat-auto-lifecycle
+**起始基线：** master @ e1a9fb8
 
 ## 当前阶段
 
@@ -128,3 +128,13 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 - 只运行与本批直接相关的测试和核心冒烟。
 - 独立复审关键差异。
 - 达到验收条件后 commit，不无限扩大测试范围。
+
+
+**Phase 11 — Agent Worktree 生命周期治理：实现完成（待合并）**
+
+- 新增标准库 Python 工具：默认 dry-run；只有显式 --apply 才删除候选 worktree。
+- 候选必须位于约定 Agent 托管目录、工作区无 tracked / untracked / ignored 变更、HEAD 可证明已合入目标分支，且 tip commit 至少 24 小时前。
+- 当前工作区、目标分支、detached、locked、prunable、未合入和外部路径默认保留；清理前重新扫描并核对 HEAD。
+- 本地分支默认保留；可选使用 git branch -d 删除，绝不强制删除。
+- 清理元数据追加到 .git/worktree-lifecycle/archive.jsonl；不复制或删除本地数据库和其他 ignored 数据。
+- 新增 post-merge hook，只做 dry-run 报告；新增临时 Git 仓库安全测试，并纳入 CI。

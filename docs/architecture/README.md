@@ -8,6 +8,10 @@
 - [治理进度](PROGRESS.md)：基线、已完成批次、验证结果、当前阻塞和下一步。
 - [优化任务池](TASK-POOL.md)：按收益、风险和依赖排序的增量治理任务。
 - [架构决策记录](../adr/)：需要长期遵守的设计决策。
+- [Agent Worktree 生命周期治理](WORKTREE-LIFECYCLE.md)：合并后扫描、保守清理和本地审计。
+- [ADR 0003：Agent Worktree 生命周期治理](../adr/0003-agent-worktree-lifecycle.md)：安全边界与取舍。
+
+## 治理规则
 
 ## 治理规则
 
