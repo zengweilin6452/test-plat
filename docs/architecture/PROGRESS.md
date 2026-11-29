@@ -45,7 +45,16 @@ Commit：9b54c80 test: isolate generated code copies
 5. services.runner_exit 作为应用层协调入口，负责将 runner 退出分派到 run 或 debug session 生命周期。
 6. 完整依赖图守卫通过：无循环、无未批准 upward edge；没有扩大批准例外。
 
+Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles`。
+
 验证：架构守卫 10 项通过；后端收集 764 项测试；本批运行架构、任务/套件、runner、debug session、run lifecycle 定向测试通过，数据库条件测试按环境跳过。
+
+**Phase 3 — Tasks API 服务端过滤：实现完成（数据库集成待环境）**
+
+- `GET /tasks` 新增 `application_id`（UUID）和 `platform`（android / ios / web）过滤，与既有 `project_id` 条件组合。
+- `fetchTasks` 透传应用和目标端；TasksPage query key 纳入 targetScope，删除浏览器端重复过滤。
+- OpenAPI 基线与开发计划同步。
+- 验证：SQL 过滤单元测试、OpenAPI 契约测试、前端 TypeScript typecheck 通过。数据库集成用例已补充，但当前环境未设置 `TESTDOCK_TEST_DATABASE_URL`，未执行。
 
 ## 其他已发现的高价值任务
 
@@ -68,12 +77,11 @@ Commit：9b54c80 test: isolate generated code copies
 
 ## 下一步顺序
 
-1. AG-004：Tasks API 增加 application / platform 服务端过滤，迁移 UI 调用方。
-2. AG-005：跨语言共享平台配置，统一 loopback allowlist 与 API prefix。
-3. AG-006：文件扫描规则唯一来源。
-4. AG-007：Debug router 测试兼容导出清理。
-5. AG-009：CI 确定性安装与架构守卫前置。
-6. 对剩余 P2/P3 任务重新做收益 / 风险评估。
+1. AG-005：跨语言共享平台配置，统一 loopback allowlist 与 API prefix。
+2. AG-006：文件扫描规则唯一来源。
+3. AG-007：Debug router 测试兼容导出清理。
+4. AG-009：CI 确定性安装与架构守卫前置。
+5. 对剩余 P2/P3 任务重新做收益 / 风险评估。
 
 ## 验收原则
 

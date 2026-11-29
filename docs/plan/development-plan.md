@@ -402,7 +402,7 @@ queued ─dispatch─► dispatching ─ack─► running ─finalize─► fina
 | 概览 | `GET /overview?platform=` | 工作台 4 卡数字 + 最近运行 6 条 + 资源前 3 台 + 告警（由真实数据算，替换原型硬编码 2 条） |
 | 项目应用 | `GET /projects`、`GET /applications?platform=`、`GET /applications/{id}`、`GET /resource-profiles` | 项目与应用页 |
 | 资源 | `GET /resources?status=`、`GET /resources/{id}`、`POST /resources/sync`、`POST /resources/{id}/readiness` | `sync` 调 `adb devices` 更新 `status`；`readiness` 跑 `Keeper.run()` 返回无障碍/电池/时钟检查项 |
-| 任务 | `GET /tasks?module=&status=&q=`、`POST /tasks`、`GET /tasks/{id}`、`PATCH /tasks/{id}`、`POST /tasks/{id}/validate`、`POST /tasks/{id}/archive`、`GET /tasks/{id}/revisions` | `POST` 一次创建 `test_tasks`+`task_revisions(draft)`；`validate` 把 readiness 置 `validated`（要求 build/suite_version 已绑定，`schema.sql:294`） |
+| 任务 | `GET /tasks?project_id=&application_id=&platform=&test_type=&run_state=&q=&saved_only=`、`POST /tasks`、`GET /tasks/{id}`、`PATCH /tasks/{id}`、`POST /tasks/{id}/validate`、`POST /tasks/{id}/archive`、`GET /tasks/{id}/revisions` | `POST` 一次创建 `test_tasks`+`task_revisions(draft)`；`validate` 把 readiness 置 `validated`（要求 build/suite_version 已绑定，`schema.sql:294`） |
 | 套件 | `GET /suites`、`GET /suites/{id}/versions`、`POST /suites/{id}/discover` | `discover` 在宿主跑 `pytest --collect-only -q` 生成不可变 `suite_versions` + `cases` |
 | 运行 | `POST /runs`、`GET /runs?state=&module=&task_id=`、`GET /runs/{id}`、`POST /runs/{id}/cancel`、`GET /runs/{id}/events` | 创建即 `queued`；`cancel` 只对非终态有效 |
 | 结果 | `GET /runs/{id}/components`、`GET /runs/{id}/cases`、`GET /runs/{id}/artifacts`、`GET /runs/{id}/artifacts/{aid}/download`、`GET /runs/{id}/report`、`GET /runs/{id}/report/export` | `report` 现算平台汇总（对齐原型 `exportReport` 字段）；`export` 返回同结构 JSON（不落库） |

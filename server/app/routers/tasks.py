@@ -26,7 +26,7 @@ from ..dependencies import require_client_header
 from ..domain import identity as identity_mod
 from ..domain import runs as runs_mod
 from ..errors import validation_error
-from ..schemas import TaskCreateIn, TaskPatchIn, TaskRevisionListOut, TasksOut
+from ..schemas import Platform, TaskCreateIn, TaskPatchIn, TaskRevisionListOut, TasksOut
 from ..services import tasks as task_service
 
 router = APIRouter(tags=["tasks"])
@@ -69,6 +69,8 @@ async def list_tasks(
     q: Annotated[str | None, Query()] = None,
     run_state: Annotated[str | None, Query()] = None,
     project_id: Annotated[str | None, Query()] = None,
+    application_id: Annotated[uuid.UUID | None, Query()] = None,
+    platform: Annotated[Platform | None, Query()] = None,
     saved_only: Annotated[bool, Query()] = False,
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, object]:
@@ -127,6 +129,12 @@ async def list_tasks(
         # 工单 05：任务列表跟随当前项目；test_tasks 自带 project_id 列
         where.append("t.project_id::text = :project_id")
         params["project_id"] = project_id
+    if application_id:
+        where.append("t.application_id = :application_id")
+        params["application_id"] = application_id
+    if platform:
+        where.append("a.platform = :platform")
+        params["platform"] = platform
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY COALESCE(r.created_at, t.updated_at) DESC"

@@ -8,6 +8,7 @@ import type {
   CreateTaskRequest,
   CreateTaskResponse,
   OverviewSummary,
+  Platform,
   ProjectsResponse,
   ResourcesResponse,
   ResourceSyncResponse,
@@ -147,6 +148,8 @@ export function fetchTasks(
   testTypeOverride?: string,
   projectId?: string | null,
   savedOnly?: boolean,
+  applicationId?: string | null,
+  platform?: Platform,
 ) {
   return api.get<TasksResponse>('/tasks', {
     // 兼容旧签名：fetchTasks(testType, q)（工单 20 新增 run_state 过滤）
@@ -155,6 +158,8 @@ export function fetchTasks(
     run_state: runState,
     project_id: projectId || undefined,
     saved_only: savedOnly,
+    application_id: applicationId || undefined,
+    platform: platform || undefined,
   }, signal)
 }
 

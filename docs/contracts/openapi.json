@@ -2357,6 +2357,16 @@
           },
           {
             "in": "query",
+            "name": "application_id",
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "platform",
+            "required": false
+          },
+          {
+            "in": "query",
             "name": "saved_only",
             "required": false
           }

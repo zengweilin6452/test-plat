@@ -109,6 +109,46 @@ def test_create_task_is_idempotent_with_request_key(api_client, seed):
     assert len(matching) == 1
 
 
+def test_list_tasks_filters_by_application_and_platform(api_client, seed):
+    """同一项目下的 Android / iOS 任务由服务端按应用和目标端收窄。"""
+    android = _create(
+        api_client, seed, name="Android only", test_type="ui"
+    )
+    ios = _create(
+        api_client,
+        seed,
+        name="iOS only",
+        test_type="ui",
+        application_id=seed["other_application_id"],
+        platform="ios",
+    )
+    base = {"project_id": seed["project_id"], "saved_only": True}
+
+    all_tasks = api_client.get("/api/v1/tasks", params=base).json()
+    assert {item["id"] for item in all_tasks["items"]} >= {android["id"], ios["id"]}
+
+    by_application = api_client.get(
+        "/api/v1/tasks",
+        params={**base, "application_id": seed["application_id"]},
+    ).json()
+    assert [item["id"] for item in by_application["items"]] == [android["id"]]
+
+    by_platform = api_client.get(
+        "/api/v1/tasks", params={**base, "platform": "ios"}
+    ).json()
+    assert [item["id"] for item in by_platform["items"]] == [ios["id"]]
+
+    combined_mismatch = api_client.get(
+        "/api/v1/tasks",
+        params={
+            **base,
+            "application_id": seed["application_id"],
+            "platform": "ios",
+        },
+    ).json()
+    assert combined_mismatch["items"] == []
+
+
 def test_wizard_contract_preserves_config_and_header_idempotency(api_client, seed):
     config = {
         "package_name": "com.example.demo", "app_version": "1.2.3", "scenario": "login",

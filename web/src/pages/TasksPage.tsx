@@ -6,7 +6,7 @@
  *
  * 硬约束：state 与 outcome 分开呈现；outcome 为空时不显示通过/未通过。
  */
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { describeError } from '../api/client'
@@ -56,7 +56,7 @@ export function TasksPage() {
   const toast = useToast()
 
   const tasksQuery = useQuery({
-    queryKey: ['tasks', 'saved', keyword, testType, runState, ctx.projectId, ctx.appId],
+    queryKey: ['tasks', 'saved', keyword, testType, runState, ctx.projectId, ctx.appId, targetScope],
     queryFn: ({ signal }) =>
       fetchTasks(
         undefined,
@@ -66,6 +66,8 @@ export function TasksPage() {
         testType || undefined,
         ctx.projectId,
         true,
+        ctx.appId,
+        targetScope === 'all' ? undefined : targetScope,
       ),
     retry: false,
   })
@@ -81,14 +83,8 @@ export function TasksPage() {
   }
 
   const error = tasksQuery.isError ? describeError(tasksQuery.error) : null
-  const all = tasksQuery.data?.items ?? []
-  // /tasks 暂不支持 application_id；项目响应内按应用与目标端收窄。
-  const rows = useMemo(
-    () => all.filter((task) =>
-      (!ctx.appId || task.application.id === ctx.appId) &&
-      (targetScope === 'all' || task.platform === targetScope)),
-    [all, ctx.appId, targetScope],
-  )
+  // 应用与目标端由服务端过滤；页面只负责展示 API 的权威结果。
+  const rows = tasksQuery.data?.items ?? []
 
   const columns: Column<TaskRecord>[] = [
     {

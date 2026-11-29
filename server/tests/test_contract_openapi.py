@@ -73,6 +73,24 @@ def test_openapi_matches_committed_baseline() -> None:
     )
 
 
+def test_tasks_list_exposes_server_side_scope_filters() -> None:
+    """项目、应用与目标端筛选必须是公开 API 契约的一部分。"""
+    operation = _live_openapi()["paths"]["/api/v1/tasks"]["get"]
+    parameters = {item["name"]: item for item in operation.get("parameters", [])}
+
+    assert {"project_id", "application_id", "platform"} <= set(parameters)
+
+    # 稳定契约投影只保留参数名称；参数类型由 FastAPI 原始 OpenAPI schema 校验。
+    from app.main import app
+
+    raw = app.openapi()["paths"]["/api/v1/tasks"]["get"]["parameters"]
+    raw_parameters = {item["name"]: item for item in raw}
+    app_id_schema = raw_parameters["application_id"]["schema"]["anyOf"][0]
+    platform_schema = raw_parameters["platform"]["schema"]["anyOf"][0]
+    assert app_id_schema.get("format") == "uuid"
+    assert platform_schema.get("enum") == ["android", "ios", "web"]
+
+
 def test_public_openapi_excludes_internal_protocol() -> None:
     paths = _live_openapi()["paths"]
     internal = [p for p in paths if p.startswith("/internal")]
@@ -125,8 +143,8 @@ def test_response_models_declare_explicit_extra_policy() -> None:
 
     offenders: list[str] = []
     seen: set[str] = set()
-    for path, methods in _live_openapi()["paths"].items():
-        for method, operation in methods.items():
+    for _path, methods in _live_openapi()["paths"].items():
+        for _method, operation in methods.items():
             ref = _response_ref(operation)
             if not ref:
                 continue

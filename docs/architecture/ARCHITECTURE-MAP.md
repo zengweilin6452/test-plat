@@ -43,12 +43,12 @@ FastAPI application（main / routers / ws）
 
 | 范围 | 现场统计 |
 |---|---:|
-| server/app Python 文件 | 72 |
-| server/app Python 行数 | 22,930 |
+| server/app Python 文件 | 71 |
+| server/app Python 行数 | 22,897 |
 | web/src TypeScript / TSX 文件 | 71 |
-| web/src TypeScript / TSX 行数 | 14,763 |
+| web/src TypeScript / TSX 行数 | 14,764 |
 | 前端 CSS 文件 | 1（styles/tokens.css） |
-| 后端 pytest 收集数 | 764 |
+| 后端 pytest 收集数 | 767 |
 | 前端测试文件 | 18 |
 | 后端架构守卫现有测试 | 10 |
 
@@ -144,7 +144,18 @@ Debug UI
 
 runner.spawn 的退出事件交给 services.runner_exit；该应用层协调服务根据数据库记录区分 test_run 与 debug_session，再调用对应生命周期服务。debug_session 只依赖 runner.process，不依赖 spawn 编排。
 
-### 5.3 制品
+### 5.3 Tasks 列表过滤
+
+Tasks UI
+  → web/src/api/endpoints.fetchTasks
+  → GET /api/v1/tasks
+  → routers/tasks.list_tasks
+  → SQL 按 project_id / application_id / platform / test_type / run_state / q 过滤
+  → PostgreSQL
+
+应用和目标端过滤由服务端执行；前端 query key 包含项目、应用和目标端上下文，不再下载整个项目后在浏览器二次筛选。
+
+### 5.4 制品
 
 制品文件存放在本地文件系统，数据库记录其元数据、路径和有效期。当前 expires_at 用于读取时的可用性判定；本轮没有发现自动物理清理任务。是否在过期后删除文件属于保留策略决策，不应直接实现破坏性删除。
 

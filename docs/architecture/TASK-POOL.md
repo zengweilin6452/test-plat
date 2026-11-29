@@ -7,7 +7,7 @@
 | AG-001 | P0 | pytest 代码副本文件系统隔离 | _make_code_copy() 曾落入共享 data/code-copies | **完成** |
 | AG-002 | P1 | 修复后端 AST 依赖扫描漏检 | 覆盖 ast.Import / ImportFrom、包级与相对导入、__init__.py、函数内 import；10 项守卫通过 | **完成** |
 | AG-003 | P1 | 消除后端模块循环和错误所有权 | TEST_TYPES 独立目录；runner.process / services.runner_exit 明确职责；runtime 迁移；无循环 | **完成** |
-| AG-004 | P1 | Tasks API 增加 application / platform 服务端过滤 | TasksPage 在前端过滤；API 仅按 project 过滤 | 待执行 |
+| AG-004 | P1 | Tasks API 增加 application / platform 服务端过滤 | GET /tasks 支持 UUID application_id + platform；TasksPage 移除本地过滤；OpenAPI 与 typecheck 通过；DB 集成测试待环境 | **实现完成** |
 | AG-005 | P1 | Loopback allowlist 和 API prefix 跨语言单一来源 | config.py、vite.config.ts、main.py、debug.py、api/client.ts 多处定义 | 待执行 |
 | AG-006 | P2 | 统一递归文件扫描排除策略 | artifacts 与 discover 维护相同目录和后缀集合 | 待执行 |
 | AG-007 | P2 | 清理 Debug router 对 service 私有状态的兼容导出 | 多个测试通过 routers.debug 访问 service 状态和函数 | 待执行 |
@@ -78,8 +78,9 @@
 
 - 同一 project 下不同 application 的任务不会互相混入查询结果。
 - 不传筛选参数时保持原有全 project 行为。
-- 旧 API 调用方兼容。
-- 后端定向测试、前端 typecheck / test 通过。
+- 旧 API 调用方兼容；新增参数追加到 fetchTasks 尾部。
+- SQL 过滤单元测试、OpenAPI 参数契约和前端 typecheck 通过。
+- 已增加 PostgreSQL 集成测试；当前执行环境未配置 TESTDOCK_TEST_DATABASE_URL，数据库用例待有测试库时运行。
 
 ## AG-005 — 跨语言平台配置
 
