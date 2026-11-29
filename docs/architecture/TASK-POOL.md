@@ -10,9 +10,9 @@
 | AG-004 | P1 | Tasks API 增加 application / platform 服务端过滤 | GET /tasks 支持 UUID application_id + platform；TasksPage 移除本地过滤；OpenAPI 与 typecheck 通过；DB 集成测试待环境 | **实现完成** |
 | AG-005 | P1 | Loopback allowlist 和 API prefix 跨语言单一来源 | config/platform.json 被 Python、Vite、PowerShell 读取；API_PREFIX / API_BASE、生成 URL 与 dev_up health path 统一 | **完成** |
 | AG-006 | P2 | 统一递归文件扫描排除策略 | domain/scan_rules.py 唯一维护目录与后缀集合；artifacts / discover 共享对象；行为差异保留 | **完成** |
-| AG-007 | P2 | 清理 Debug router 对 service 私有状态的兼容导出 | 多个测试通过 routers.debug 访问 service 状态和函数 | 待执行 |
+| AG-007 | P2 | 清理 Debug router 对 service 私有状态的兼容导出 | 测试直接引用 services.debug_session；router 不再导出 service state / lifecycle helper | **完成** |
 | AG-008 | P2 | 统一 viewer HTTP 转发的共同传输实现 | router/service 有相似实现，但错误语义不同 | 待分析 |
-| AG-009 | P2 | CI 安装和架构守卫确定性 | npm ci || npm install；架构测试未在 DB 前置阶段运行；测试下限 550，当前收集 771 | 待执行 |
+| AG-009 | P2 | CI 安装和架构守卫确定性 | npm ci || npm install；架构测试未在 DB 前置阶段运行；测试下限 550，当前收集 772 | 待执行 |
 | AG-010 | P2 | API TS 类型从 OpenAPI 生成的收益评估 | Pydantic/OpenAPI 与人工 TS DTO 需要同步；尚无证据表明生成成本一定更低 | 待评估 |
 | AG-011 | P2 | 明确 artifacts 过期后的物理保留策略 | expires_at 只影响逻辑可用性；未发现物理 purge | **待产品决策** |
 | AG-012 | P3 | 评估 request_key 查询是否值得提取 | 同一查询在 runs router 出现 3 次 | 待评估 |
@@ -112,10 +112,15 @@
 - 两个扫描器引用同一常量对象；无重复集合和旧私有别名。
 - 测试验证共同排除行为，以及隐藏文件策略的既有差异。
 - code-copy、execution-copy、run-import 定向测试通过。
-## AG-007 / AG-008 — Debug 边界
+## AG-007 — Debug router 导出边界
 
-- 先把测试对 service 私有状态的引用迁移到真正状态所有者。
-- 再删除 router 的测试兼容导出。
+- 测试对状态和生命周期函数的引用统一迁移到 `services.debug_session`。
+- `routers.debug` 通过私有 service module alias 调用服务，不再导入 / 暴露状态字典和生命周期 helper。
+- router `__all__` 只保留 `router` 与 `MAX_WS_CLIENTS_PER_SESSION`。
+- 新增无数据库测试，防止 service state 重新从 router 暴露。
+
+## AG-008 — viewer 转发
+
 - viewer 转发只抽取共同 HTTP 传输；保留 session-not-active 与 viewer-unavailable 的不同错误语义。
 - 不在此任务中拆分 DebugDrawer 或 WebSocket 状态机。
 

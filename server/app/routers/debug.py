@@ -65,64 +65,7 @@ from ..errors import (
     validation_error,
 )
 from ..runner import spawn as spawn_mod
-from ..services.debug_session import (
-    BROWSER_ACTOR_PREFIX,
-    CLIENT_IDLE_SECONDS,
-    CROP_VERIFICATION_TTL_SECONDS,
-    reconcile_debug_sessions,
-    register_viewer_port,
-)
-
-# P2-03：业务服务在 services/debug_session.py；这里再导出进程内状态与业务函数，
-# 供历史用例（debug._CONTROL_TOKENS 等）与 internal 协议面按原路径访问。
-from ..services.debug_session import (  # noqa: F401 - 兼容再导出见 __all__
-    CONTROL_TOKENS as _CONTROL_TOKENS,
-)
-from ..services.debug_session import (
-    CROP_VERIFICATIONS as _CROP_VERIFICATIONS,
-)
-from ..services.debug_session import (
-    GESTURE_CLIENTS as _GESTURE_CLIENTS,
-)
-from ..services.debug_session import (
-    READY_PORTS as _READY_PORTS,
-)
-from ..services.debug_session import (
-    audit as _audit,
-)
-from ..services.debug_session import (
-    busy_holder as _busy_holder,
-)
-from ..services.debug_session import (
-    close_session as _close_session,
-)
-from ..services.debug_session import (
-    consume_crop_verification as _consume_crop_verification,
-)
-from ..services.debug_session import (
-    drop_crop_verifications as _drop_crop_verifications,
-)
-from ..services.debug_session import (
-    find_runner_pid_by_run_id as _find_runner_pid_by_run_id,
-)
-from ..services.debug_session import (
-    holder_public_view as _holder_public_view,
-)
-from ..services.debug_session import (
-    issue_crop_verification as _issue_crop_verification,
-)
-from ..services.debug_session import (
-    last_close_reason as _last_close_reason,
-)
-from ..services.debug_session import (
-    reclaim_stale_local_holder as _reclaim_stale_local_holder,
-)
-from ..services.debug_session import (
-    release_control as _release_control,
-)
-from ..services.debug_session import (
-    terminate_runner_blocking as _terminate_runner_blocking,
-)
+from ..services import debug_session as _debug_session_service
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +140,11 @@ def _view(row: dict[str, Any], *, viewer_port: int | None = None) -> dict[str, A
         "project_id": str(row["project_id"]),
         "resource_id": str(row["resource_id"]),
         "serial": row["resource_key"],
-        "actor_ref": "web-client" if row["actor_ref"].startswith(BROWSER_ACTOR_PREFIX) else row["actor_ref"],
+        "actor_ref": (
+            "web-client"
+            if row["actor_ref"].startswith(_debug_session_service.BROWSER_ACTOR_PREFIX)
+            else row["actor_ref"]
+        ),
         "state": row["state"],
         "expires_at": _iso(row["expires_at"]),
         "closed_at": _iso(row["closed_at"]),
@@ -245,7 +192,7 @@ async def _forward(
     headers: dict[str, str] | None = None,
 ) -> Response:
     """把请求原样转发到 127.0.0.1:<viewer_port>。上游不可达 -> 503。"""
-    port = _READY_PORTS.get(str(session_id))
+    port = _debug_session_service.READY_PORTS.get(str(session_id))
     if port is None:
         raise conflict(
             "debug_session_not_active",
@@ -300,7 +247,7 @@ def _control_view(response: Response) -> dict[str, Any]:
 
 
 def _control_token_or_409(session_id: str) -> str:
-    token = _CONTROL_TOKENS.get(str(session_id))
+    token = _debug_session_service.CONTROL_TOKENS.get(str(session_id))
     if not token:
         raise conflict(
             "control_not_enabled",
@@ -326,10 +273,10 @@ async def control_debug_session(
     path = _viewer_device_path("/api/v1/control", serial)
 
     if not enabled:
-        await _release_control(sid)
+        await _debug_session_service.release_control(sid)
         return _json_body({"enabled": False})
 
-    token = _CONTROL_TOKENS.get(sid)
+    token = _debug_session_service.CONTROL_TOKENS.get(sid)
     if token:
         refreshed = await _forward(
             sid,
@@ -343,7 +290,7 @@ async def control_debug_session(
         if refreshed.status_code not in (400, 403):
             return refreshed
         # token 已被 vendor 撤掉（TTL/重启）：丢掉本地凭据，按首次领取处理。
-        _CONTROL_TOKENS.pop(sid, None)
+        _debug_session_service.CONTROL_TOKENS.pop(sid, None)
 
     claimed = await _forward(sid, "POST", path, json_body={"enabled": True})
     if claimed.status_code >= 300:
@@ -357,7 +304,7 @@ async def control_debug_session(
             "vendor viewer 未返回控制权凭据",
             {"session_id": sid},
         )
-    _CONTROL_TOKENS[sid] = new_token
+    _debug_session_service.CONTROL_TOKENS[sid] = new_token
     return _json_body(_control_view(claimed))
 
 
@@ -379,7 +326,7 @@ async def heartbeat_debug_control(
         json_body={},
     )
     if response.status_code in (400, 403):
-        _CONTROL_TOKENS.pop(sid, None)
+        _debug_session_service.CONTROL_TOKENS.pop(sid, None)
         raise conflict(
             "control_expired",
             "直接操控控制权已失效，请重新启用",
@@ -420,7 +367,7 @@ async def debug_input_key(
             detail = {}
         expired = isinstance(detail, dict) and detail.get("code") == "control-disabled"
     if expired:
-        _CONTROL_TOKENS.pop(sid, None)
+        _debug_session_service.CONTROL_TOKENS.pop(sid, None)
         raise conflict(
             "control_expired",
             "直接操控控制权已失效，请重新启用",
@@ -434,7 +381,7 @@ def _browser_actor(body: dict) -> str | None:
     if browser_id is None:
         return None
     try:
-        return BROWSER_ACTOR_PREFIX + str(uuid_mod.UUID(str(browser_id)))
+        return _debug_session_service.BROWSER_ACTOR_PREFIX + str(uuid_mod.UUID(str(browser_id)))
     except ValueError:
         raise bad_request("浏览器调试标识无效") from None
 
@@ -475,10 +422,10 @@ async def create_debug_session(
         raise bad_request("resource_id 或 project_id 格式无效") from None
     browser_actor = _browser_actor(body)
     actor = browser_actor or str(body.get("actor_ref") or "web-client")
-    if browser_actor is None and actor.startswith(BROWSER_ACTOR_PREFIX):
+    if browser_actor is None and actor.startswith(_debug_session_service.BROWSER_ACTOR_PREFIX):
         raise bad_request("浏览器调试标识无效")
 
-    await reconcile_debug_sessions(serial=serial)
+    await _debug_session_service.reconcile_debug_sessions(serial=serial)
 
     # 同一物理设备可能在多个项目各有一条资源记录。先按 serial 锁住全部副本，
     # 保留跨项目互斥；实际会话只绑定前端明确选中的 resource_id/project_id。
@@ -511,7 +458,7 @@ async def create_debug_session(
             "所选设备资源与当前项目或设备序列号不匹配，请刷新设备列表后重试",
             {"serial": serial, "resource_id": resource_id, "project_id": project_id},
         )
-    holder = await _busy_holder(session, serial)
+    holder = await _debug_session_service.busy_holder(session, serial)
     if holder is not None:
         sid = holder["debug_session_id"]
         same_browser = bool(
@@ -536,13 +483,13 @@ async def create_debug_session(
         ):
             # 同一浏览器的刷新/重开标签页：回到原会话，不重复建 session/lease。
             row = await _session_row(session, str(sid))
-            port = _READY_PORTS.get(str(sid)) if row["state"] == "active" else None
+            port = _debug_session_service.READY_PORTS.get(str(sid)) if row["state"] == "active" else None
             view = _view(row, viewer_port=port)
             view["recovered"] = True
             response.status_code = 200
             return view
 
-        public_holder = _holder_public_view(holder, browser_actor=browser_actor)
+        public_holder = _debug_session_service.holder_public_view(holder, browser_actor=browser_actor)
         public_holder["display_id"] = serial
         raise conflict(
             "device_busy",
@@ -568,7 +515,7 @@ async def create_debug_session(
     session_id = str(uuid_mod.uuid4())
     created_at = datetime.now(UTC)
     expires_at = created_at + timedelta(
-        seconds=CLIENT_IDLE_SECONDS if browser_actor else DEFAULT_SESSION_SECONDS
+        seconds=_debug_session_service.CLIENT_IDLE_SECONDS if browser_actor else DEFAULT_SESSION_SECONDS
     )
     await session.execute(
         text(
@@ -597,9 +544,9 @@ async def create_debug_session(
         holder_id=actor,
     )
     if lease is None:
-        raced = await _busy_holder(session, serial)
+        raced = await _debug_session_service.busy_holder(session, serial)
         public_holder = (
-            _holder_public_view(raced, browser_actor=browser_actor)
+            _debug_session_service.holder_public_view(raced, browser_actor=browser_actor)
             if raced is not None
             else {"kind": "unknown", "owner": "其他操作者", "reclaimable": False,
                   "next_action": "retry_reconnect"}
@@ -614,7 +561,7 @@ async def create_debug_session(
     # 本机锁残留：只清理「可明确归属该设备且已没有活动租约」的 runner。
     # DB 租约已经拿到，说明调度层面设备空闲；此时仍被本机锁挡住，只可能是
     # 旧 runner 残留或 pid 复用。无法证明失效时不杀进程，直接拒绝并解释。
-    local_cleanup = await _reclaim_stale_local_holder(session, serial=serial)
+    local_cleanup = await _debug_session_service.reclaim_stale_local_holder(session, serial=serial)
     if local_cleanup is not None and not local_cleanup.get("reclaimed"):
         public_holder = dict(local_cleanup["holder"])
         public_holder["display_id"] = serial
@@ -624,7 +571,7 @@ async def create_debug_session(
             {"serial": serial, "holder": public_holder, "holder_display_id": serial},
         )
     if local_cleanup is not None:
-        await _audit(
+        await _debug_session_service.audit(
             session,
             project_id=str(resource["project_id"]),
             action="debug_stale_process_reclaimed",
@@ -637,7 +584,7 @@ async def create_debug_session(
             },
         )
 
-    await _audit(
+    await _debug_session_service.audit(
         session,
         project_id=str(resource["project_id"]),
         action="debug_session_created",
@@ -664,7 +611,7 @@ async def create_debug_session(
         )
     except Exception as exc:  # noqa: BLE001 - spawn 失败必须回收会话与租约
         with contextlib.suppress(Exception):
-            await _close_session(session_id, reason="spawn_failed")
+            await _debug_session_service.close_session(session_id, reason="spawn_failed")
         raise runner_spawn_failed(f"runner 启动失败：{exc!r}") from exc
 
     view_row = {
@@ -683,12 +630,12 @@ async def create_debug_session(
 
 @router.get("/debug-sessions/{session_id}")
 async def get_debug_session(session_id: str, session: AsyncSession = Depends(get_session)) -> dict:
-    await reconcile_debug_sessions(session_id=session_id)
+    await _debug_session_service.reconcile_debug_sessions(session_id=session_id)
     row = await _session_row(session, session_id)
-    viewer_port = _READY_PORTS.get(str(row["id"])) if row["state"] == "active" else None
+    viewer_port = _debug_session_service.READY_PORTS.get(str(row["id"])) if row["state"] == "active" else None
     view = _view(row, viewer_port=viewer_port)
     if row["state"] in ("closed", "lost"):
-        view["close_reason"] = await _last_close_reason(session, str(row["id"]))
+        view["close_reason"] = await _debug_session_service.last_close_reason(session, str(row["id"]))
     return view
 
 
@@ -711,7 +658,7 @@ async def debug_client_presence(
                AND rl.released_at IS NULL AND rl.expires_at > now()
            )
         """
-    ), {"sid": session_id, "actor": actor, "seconds": CLIENT_IDLE_SECONDS})
+    ), {"sid": session_id, "actor": actor, "seconds": _debug_session_service.CLIENT_IDLE_SECONDS})
     return {"ok": updated.rowcount == 1}
 
 
@@ -724,7 +671,7 @@ async def delete_debug_session(
     """关闭调试会话（幂等）。runner 还活着就先杀掉它。"""
     row = await _session_row(session, session_id)
     await session.rollback()
-    result = await _close_session(str(row["id"]), reason="client_closed", stop_runner=True)
+    result = await _debug_session_service.close_session(str(row["id"]), reason="client_closed", stop_runner=True)
     if result is None:
         raise not_found("debug_session", str(session_id))
     return result
@@ -878,7 +825,7 @@ async def create_template(request: Request, session_id: str | None = None,
     sid = await _template_session(session, session_id)
     body = await request.json()
     payload = _registration_payload(body)
-    _consume_crop_verification(
+    _debug_session_service.consume_crop_verification(
         token=body.get("verification"),
         session_id=sid,
         snapshot_id=payload["snapshot_id"],
@@ -966,7 +913,7 @@ async def validate_crop(request: Request, session_id: str | None = None,
         matched = [match.get(k) for k in ("x", "y", "width", "height")]
         if all(type(value) is int and value >= 0 for value in matched) and matched[2] > 0 and matched[3] > 0:
             payload["region"] = matched
-            payload["verification"] = _issue_crop_verification(
+            payload["verification"] = _debug_session_service.issue_crop_verification(
                 session_id=sid, snapshot_id=new_id, region=matched, threshold=float(threshold)
             )
     return Response(json.dumps(payload), media_type="application/json")
@@ -1013,7 +960,7 @@ async def update_template(logical: str, request: Request, session_id: str | None
     sid = await _template_session(session, session_id)
     body = await request.json()
     payload = _registration_payload({**body, "logical": logical} if isinstance(body, dict) else body)
-    _consume_crop_verification(
+    _debug_session_service.consume_crop_verification(
         token=body.get("verification"),
         session_id=sid,
         snapshot_id=payload["snapshot_id"],
@@ -1060,7 +1007,7 @@ async def debug_socket(websocket: WebSocket, session_id: str) -> None:
         with contextlib.suppress(Exception):
             await websocket.close(code=4404)
         return
-    if row["state"] != "active" or _READY_PORTS.get(session_id) is None:
+    if row["state"] != "active" or _debug_session_service.READY_PORTS.get(session_id) is None:
         with contextlib.suppress(Exception):
             await websocket.close(code=4403)
         return
@@ -1073,7 +1020,7 @@ async def debug_socket(websocket: WebSocket, session_id: str) -> None:
 
     upstream_url = (
         "ws://127.0.0.1:"
-        + str(_READY_PORTS[session_id])
+        + str(_debug_session_service.READY_PORTS[session_id])
         + "/api/v1/preview?device="
         + str(row["resource_key"])
     )
@@ -1167,7 +1114,7 @@ async def debug_video_socket(websocket: WebSocket, session_id: str) -> None:
         with contextlib.suppress(Exception):
             await websocket.close(code=4404)
         return
-    port = _READY_PORTS.get(sid)
+    port = _debug_session_service.READY_PORTS.get(sid)
     if row["state"] != "active" or port is None:
         with contextlib.suppress(Exception):
             await websocket.close(code=4403)
@@ -1251,7 +1198,7 @@ async def debug_gesture_socket(websocket: WebSocket, session_id: str) -> None:
     with contextlib.suppress(Exception):
         await websocket.accept()
     sid = str(session_id)
-    token = _CONTROL_TOKENS.get(sid)
+    token = _debug_session_service.CONTROL_TOKENS.get(sid)
     if not token:
         with contextlib.suppress(Exception):
             await websocket.close(code=4403)
@@ -1278,16 +1225,16 @@ async def debug_gesture_socket(websocket: WebSocket, session_id: str) -> None:
         with contextlib.suppress(Exception):
             await websocket.close(code=4404)
         return
-    port = _READY_PORTS.get(sid)
+    port = _debug_session_service.READY_PORTS.get(sid)
     if row["state"] != "active" or port is None:
         with contextlib.suppress(Exception):
             await websocket.close(code=4403)
         return
-    if _GESTURE_CLIENTS.get(sid, 0) >= 1:
+    if _debug_session_service.GESTURE_CLIENTS.get(sid, 0) >= 1:
         with contextlib.suppress(Exception):
             await websocket.close(code=4429)
         return
-    _GESTURE_CLIENTS[sid] = _GESTURE_CLIENTS.get(sid, 0) + 1
+    _debug_session_service.GESTURE_CLIENTS[sid] = _debug_session_service.GESTURE_CLIENTS.get(sid, 0) + 1
 
     upstream = None
     try:
@@ -1330,11 +1277,11 @@ async def debug_gesture_socket(websocket: WebSocket, session_id: str) -> None:
     except Exception:  # noqa: BLE001 - 上游/浏览器断开都按会话结束收口
         logger.debug("gesture ws 透传失败: session=%s", sid)
     finally:
-        remaining = _GESTURE_CLIENTS.get(sid, 1) - 1
+        remaining = _debug_session_service.GESTURE_CLIENTS.get(sid, 1) - 1
         if remaining > 0:
-            _GESTURE_CLIENTS[sid] = remaining
+            _debug_session_service.GESTURE_CLIENTS[sid] = remaining
         else:
-            _GESTURE_CLIENTS.pop(sid, None)
+            _debug_session_service.GESTURE_CLIENTS.pop(sid, None)
         if upstream is not None:
             with contextlib.suppress(Exception):
                 await upstream.close()
@@ -1342,18 +1289,4 @@ async def debug_gesture_socket(websocket: WebSocket, session_id: str) -> None:
             await websocket.close(code=1000)
 
 
-__all__ = [
-    "router",
-    "MAX_WS_CLIENTS_PER_SESSION",
-    "CROP_VERIFICATION_TTL_SECONDS",
-    "_READY_PORTS",
-    "_CONTROL_TOKENS",
-    "_CROP_VERIFICATIONS",
-    "_GESTURE_CLIENTS",
-    "_close_session",
-    "_find_runner_pid_by_run_id",
-    "_terminate_runner_blocking",
-    "_issue_crop_verification",
-    "_drop_crop_verifications",
-    "register_viewer_port",
-]
+__all__ = ["router", "MAX_WS_CLIENTS_PER_SESSION"]

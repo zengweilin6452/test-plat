@@ -330,23 +330,23 @@ def test_closing_debug_session_drops_its_crop_verifications(
     session_id = str(uuid_mod.uuid4())
     other_session_id = str(uuid_mod.uuid4())
     _insert_active_debug_session(sync_engine, p3_project, session_id)
-    token = debug._issue_crop_verification(
+    token = debug_session_mod.issue_crop_verification(
         session_id=session_id, snapshot_id=_SNAPSHOT, region=[1, 2, 3, 4], threshold=0.8
     )
-    other_token = debug._issue_crop_verification(
+    other_token = debug_session_mod.issue_crop_verification(
         session_id=other_session_id, snapshot_id=_SNAPSHOT, region=[1, 2, 3, 4], threshold=0.8
     )
     try:
-        assert token in debug._CROP_VERIFICATIONS
+        assert token in debug_session_mod.CROP_VERIFICATIONS
         response = api_client.delete(
             f"/api/v1/debug-sessions/{session_id}", headers=CLIENT_HEADERS
         )
         assert response.status_code == 200, response.text
-        assert token not in debug._CROP_VERIFICATIONS, "会话关闭后旧凭证必须作废"
-        assert other_token in debug._CROP_VERIFICATIONS, "别的会话的凭证不受影响"
+        assert token not in debug_session_mod.CROP_VERIFICATIONS, "会话关闭后旧凭证必须作废"
+        assert other_token in debug_session_mod.CROP_VERIFICATIONS, "别的会话的凭证不受影响"
     finally:
-        debug._CROP_VERIFICATIONS.pop(token, None)
-        debug._CROP_VERIFICATIONS.pop(other_token, None)
+        debug_session_mod.CROP_VERIFICATIONS.pop(token, None)
+        debug_session_mod.CROP_VERIFICATIONS.pop(other_token, None)
         # 清理关闭后的会话行由 project 夹具的项目级删除覆盖（drop_project 含 debug_sessions）
 
 
@@ -360,11 +360,11 @@ def test_closing_session_via_runner_exit_also_drops_verifications(
 
     session_id = str(uuid_mod.uuid4())
     _insert_active_debug_session(sync_engine, p3_project, session_id)
-    token = debug._issue_crop_verification(
+    token = debug_session_mod.issue_crop_verification(
         session_id=session_id, snapshot_id=_SNAPSHOT, region=[1, 2, 3, 4], threshold=0.8
     )
     try:
-        asyncio.run(debug._close_session(session_id, reason="runner_exit"))
-        assert token not in debug._CROP_VERIFICATIONS
+        asyncio.run(debug_session_mod.close_session(session_id, reason="runner_exit"))
+        assert token not in debug_session_mod.CROP_VERIFICATIONS
     finally:
-        debug._CROP_VERIFICATIONS.pop(token, None)
+        debug_session_mod.CROP_VERIFICATIONS.pop(token, None)

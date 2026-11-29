@@ -583,7 +583,7 @@ def test_active_orphan_without_runner_is_reclaimed(
     session_id, resource_id, serial = _insert_session_and_lease(
         sync_engine, p3_project, actor=actor, state="active"
     )
-    debug._READY_PORTS.pop(session_id, None)
+    debug_session_mod.READY_PORTS.pop(session_id, None)
 
     async def _dead(_sid: str):
         return False
@@ -621,7 +621,7 @@ def test_orphan_with_stale_viewer_port_is_reclaimed(
             )
     # 心跳已不新鲜但租约尚未过期；模拟同一 API 进程内 viewer 已崩溃、
     # 但 READY_PORTS 仍留有旧端口。
-    debug._READY_PORTS[session_id] = 58001
+    debug_session_mod.READY_PORTS[session_id] = 58001
 
     async def _dead(_sid: str):
         return False
@@ -633,7 +633,7 @@ def test_orphan_with_stale_viewer_port_is_reclaimed(
 
     assert _session_state(sync_engine, session_id) == "lost"
     assert _lease_state(sync_engine, session_id)["released_at"] is not None
-    assert session_id not in debug._READY_PORTS
+    assert session_id not in debug_session_mod.READY_PORTS
 
 
 

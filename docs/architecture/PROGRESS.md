@@ -71,12 +71,19 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 - 删除旧私有别名，不合并扫描流程；artifacts 的隐藏文件过滤与 discover 的符号链接 / 路径边界策略保持不变。
 - 验证：新增 2 项无数据库测试，code-copy、execution-copy、execution wiring、static tests 通过；Ruff 通过。
 
+**Phase 6 — Debug router / service 所有权收敛：完成**
+
+- Debug router 改为通过私有 service module alias 调用 `services.debug_session`；不再把 service state、生命周期函数作为 router 属性导出。
+- 测试直接访问真实状态所有者，移除对 `debug._READY_PORTS`、`debug._CONTROL_TOKENS` 等兼容路径的依赖。
+- router `__all__` 仅保留 HTTP router 和 WebSocket 客户端上限常量。
+- 验证：新增 router export ownership 测试、orphan runner 测试通过；其余数据库调试用例在当前无 PostgreSQL 环境下按预期跳过；Ruff 通过。
+
 ## 其他已发现的高价值任务
 
 - 文件扫描排除目录 / 后缀集合在 artifacts 与 discover 中重复定义。
 - Debug router 将 debug service 内部状态和函数重新导出给历史测试；测试应迁移到真正的状态所有者。
 - CI 使用 npm ci || npm install，锁文件存在时仍允许非锁定安装回退。
-- CI 测试数量阈值仍为 550，而当前后端收集数为 771。
+- CI 测试数量阈值仍为 550，而当前后端收集数为 772。
 - artifacts 的 expires_at 当前用于逻辑可用性判断，没有发现物理清理任务；保留策略需产品决策。
 
 ## 工作区保护
@@ -89,9 +96,8 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 
 ## 下一步顺序
 
-1. AG-007：Debug router 测试兼容导出清理。
-2. AG-009：CI 确定性安装与架构守卫前置。
-3. 对剩余 P2/P3 任务重新做收益 / 风险评估。
+1. AG-009：CI 确定性安装与架构守卫前置。
+2. 对剩余 P2/P3 任务重新做收益 / 风险评估。
 
 ## 验收原则
 

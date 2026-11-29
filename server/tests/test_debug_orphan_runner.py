@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import uuid
 
-from app.routers import debug as debug_mod
 from app.services import debug_session as debug_session_mod
 
 
@@ -30,9 +29,9 @@ def test_terminate_falls_back_to_command_line_scan(monkeypatch):
         return 4242 if run_id == "orphan-run" and scans == 1 else None
 
     monkeypatch.setattr(debug_session_mod, "find_runner_pid_by_run_id", _scan)
-    monkeypatch.setattr(debug_mod.subprocess, "run", lambda args, **kwargs: seen.append(list(args)))
+    monkeypatch.setattr(debug_session_mod.subprocess, "run", lambda args, **kwargs: seen.append(list(args)))
 
-    debug_mod._terminate_runner_blocking("orphan-run")
+    debug_session_mod.terminate_runner_blocking("orphan-run")
     assert seen, "兜底路径必须发起 taskkill/kill"
     assert "4242" in seen[0]
     assert spawn._PROCESSES.get("orphan-run") is None
@@ -60,9 +59,9 @@ def test_terminate_uses_process_table_when_present(monkeypatch):
         return None
 
     monkeypatch.setattr(debug_session_mod, "find_runner_pid_by_run_id", _scan)
-    monkeypatch.setattr(debug_mod.subprocess, "run", lambda args, **kwargs: seen.append(list(args)))
+    monkeypatch.setattr(debug_session_mod.subprocess, "run", lambda args, **kwargs: seen.append(list(args)))
     try:
-        debug_mod._terminate_runner_blocking("live-run")
+        debug_session_mod.terminate_runner_blocking("live-run")
     finally:
         spawn._PROCESSES.pop("live-run", None)
     assert seen and "111" in seen[0]
@@ -76,4 +75,4 @@ def test_scan_returns_none_without_runner():
     run_id 是随机 uuid，命令行里不会有进程携带它；真实执行一次
     （Windows 走 PowerShell，POSIX 走 pgrep）验证管道本身可用。
     """
-    assert debug_mod._find_runner_pid_by_run_id(str(uuid.uuid4())) is None
+    assert debug_session_mod.find_runner_pid_by_run_id(str(uuid.uuid4())) is None

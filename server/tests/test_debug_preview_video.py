@@ -15,12 +15,12 @@ import threading
 import uuid
 
 import pytest
+from app.services import debug_session as debug_session_mod
 from sqlalchemy import text
 
-from app.routers import debug
-from tests._p3_common import requires_db
 from tests._p3_common import api_client as api_client  # noqa: F401 - 夹具复用
 from tests._p3_common import p3_project as p3_project  # noqa: F401 - 夹具复用
+from tests._p3_common import requires_db
 from tests._p3_common import sync_engine as sync_engine  # noqa: F401 - 夹具复用
 
 pytestmark = requires_db
@@ -71,7 +71,7 @@ def test_video_ws_forwards_origin_hello_ready_and_frames(api_client, p3_project,
     async def serve(stop: asyncio.Event):
         async with websockets.serve(handler, "127.0.0.1", 0) as server:
             recorded["port"] = server.sockets[0].getsockname()[1]
-            debug._READY_PORTS[session_id] = recorded["port"]
+            debug_session_mod.READY_PORTS[session_id] = recorded["port"]
             started.set()
             await stop.wait()
 
@@ -99,7 +99,7 @@ def test_video_ws_forwards_origin_hello_ready_and_frames(api_client, p3_project,
         assert recorded["hello"] == {"proto": 1}
         assert recorded["origin"] == f"http://127.0.0.1:{recorded['port']}"
     finally:
-        debug._READY_PORTS.pop(session_id, None)
+        debug_session_mod.READY_PORTS.pop(session_id, None)
         loop.call_soon_threadsafe(stop_event["event"].set)
         thread.join(timeout=10)
         loop.close()

@@ -15,6 +15,7 @@ import uuid
 
 import pytest
 from app.routers import debug
+from app.services import debug_session as debug_session_mod
 from sqlalchemy import text
 from starlette.responses import Response
 
@@ -28,9 +29,9 @@ pytestmark = requires_db
 
 @pytest.fixture(autouse=True)
 def _clear_tokens():
-    debug._CONTROL_TOKENS.clear()
+    debug_session_mod.CONTROL_TOKENS.clear()
     yield
-    debug._CONTROL_TOKENS.clear()
+    debug_session_mod.CONTROL_TOKENS.clear()
 
 
 def _insert_session(sync_engine, project: dict, *, state: str = "active") -> tuple[str, str]:
@@ -104,7 +105,7 @@ def test_claim_stores_token_and_strips_it(api_client, p3_project, sync_engine, m
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["enabled"] is True and "server-secret" not in response.text
-    assert debug._CONTROL_TOKENS[session_id] == "server-secret"
+    assert debug_session_mod.CONTROL_TOKENS[session_id] == "server-secret"
     assert "X-Viewer-Control" not in calls[0]["headers"]
     assert f"device={serial}" in calls[0]["path"]
 
@@ -127,12 +128,12 @@ def test_claim_busy_passthrough_does_not_store(api_client, p3_project, sync_engi
 
     assert response.status_code == 409
     assert response.json()["code"] == "control-busy"
-    assert session_id not in debug._CONTROL_TOKENS
+    assert session_id not in debug_session_mod.CONTROL_TOKENS
 
 
 def test_claim_reuses_existing_token(api_client, p3_project, sync_engine, monkeypatch):
     session_id, _ = _insert_session(sync_engine, p3_project)
-    debug._CONTROL_TOKENS[session_id] = "held"
+    debug_session_mod.CONTROL_TOKENS[session_id] = "held"
     calls = _install_forward(
         monkeypatch,
         lambda method, path, body, headers: _json_response(
@@ -148,12 +149,12 @@ def test_claim_reuses_existing_token(api_client, p3_project, sync_engine, monkey
 
     assert response.status_code == 200
     assert calls[0]["headers"].get("X-Viewer-Control") == "held"
-    assert debug._CONTROL_TOKENS[session_id] == "held"
+    assert debug_session_mod.CONTROL_TOKENS[session_id] == "held"
 
 
 def test_heartbeat_expired_drops_token(api_client, p3_project, sync_engine, monkeypatch):
     session_id, _ = _insert_session(sync_engine, p3_project)
-    debug._CONTROL_TOKENS[session_id] = "stale"
+    debug_session_mod.CONTROL_TOKENS[session_id] = "stale"
     _install_forward(
         monkeypatch,
         lambda method, path, body, headers: _json_response(
@@ -169,12 +170,12 @@ def test_heartbeat_expired_drops_token(api_client, p3_project, sync_engine, monk
 
     assert response.status_code == 409
     assert response.json()["code"] == "control_expired"
-    assert session_id not in debug._CONTROL_TOKENS
+    assert session_id not in debug_session_mod.CONTROL_TOKENS
 
 
 def test_release_forwards_token_and_drops(api_client, p3_project, sync_engine, monkeypatch):
     session_id, _ = _insert_session(sync_engine, p3_project)
-    debug._CONTROL_TOKENS[session_id] = "held"
+    debug_session_mod.CONTROL_TOKENS[session_id] = "held"
     calls = _install_forward(
         monkeypatch,
         lambda method, path, body, headers: _json_response({"ok": True}),
@@ -190,7 +191,7 @@ def test_release_forwards_token_and_drops(api_client, p3_project, sync_engine, m
     assert response.json()["enabled"] is False
     assert calls[0]["headers"].get("X-Viewer-Control") == "held"
     assert calls[0]["json_body"] == {"enabled": False}
-    assert session_id not in debug._CONTROL_TOKENS
+    assert session_id not in debug_session_mod.CONTROL_TOKENS
 
 
 def test_input_key_requires_control_and_forwards(api_client, p3_project, sync_engine, monkeypatch):
@@ -204,7 +205,7 @@ def test_input_key_requires_control_and_forwards(api_client, p3_project, sync_en
     assert missing.status_code == 409
     assert missing.json()["code"] == "control_not_enabled"
 
-    debug._CONTROL_TOKENS[session_id] = "held"
+    debug_session_mod.CONTROL_TOKENS[session_id] = "held"
     calls = _install_forward(
         monkeypatch,
         lambda method, path, body, headers: _json_response({"ok": True}),
@@ -224,7 +225,7 @@ def test_input_key_control_disabled_maps_to_expired(
 ):
     """vendor 在 TTL 后返回 400 control-disabled：平台要清 token 并给 control_expired。"""
     session_id, _ = _insert_session(sync_engine, p3_project)
-    debug._CONTROL_TOKENS[session_id] = "stale"
+    debug_session_mod.CONTROL_TOKENS[session_id] = "stale"
     _install_forward(
         monkeypatch,
         lambda method, path, body, headers: _json_response(
@@ -241,21 +242,21 @@ def test_input_key_control_disabled_maps_to_expired(
 
     assert response.status_code == 409
     assert response.json()["code"] == "control_expired"
-    assert session_id not in debug._CONTROL_TOKENS
+    assert session_id not in debug_session_mod.CONTROL_TOKENS
 
 
 def test_close_session_releases_control(api_client, p3_project, sync_engine, monkeypatch):
     session_id, _ = _insert_session(sync_engine, p3_project)
-    debug._CONTROL_TOKENS[session_id] = "held"
+    debug_session_mod.CONTROL_TOKENS[session_id] = "held"
     calls = _install_forward(
         monkeypatch,
         lambda method, path, body, headers: _json_response({"ok": True}),
     )
 
-    asyncio.run(debug._close_session(session_id, reason="pytest"))
+    asyncio.run(debug_session_mod.close_session(session_id, reason="pytest"))
 
     assert any(c["json_body"] == {"enabled": False} for c in calls)
-    assert session_id not in debug._CONTROL_TOKENS
+    assert session_id not in debug_session_mod.CONTROL_TOKENS
 
 
 def test_gesture_ws_forwards_hello_and_frames(api_client, p3_project, sync_engine):
@@ -263,7 +264,7 @@ def test_gesture_ws_forwards_hello_and_frames(api_client, p3_project, sync_engin
     import websockets
 
     session_id, _ = _insert_session(sync_engine, p3_project)
-    debug._CONTROL_TOKENS[session_id] = "held"
+    debug_session_mod.CONTROL_TOKENS[session_id] = "held"
 
     recorded: dict = {}
     started = threading.Event()
@@ -279,7 +280,7 @@ def test_gesture_ws_forwards_hello_and_frames(api_client, p3_project, sync_engin
     async def serve(stop: asyncio.Event):
         async with websockets.serve(handler, "127.0.0.1", 0) as server:
             recorded["port"] = server.sockets[0].getsockname()[1]
-            debug._READY_PORTS[session_id] = recorded["port"]
+            debug_session_mod.READY_PORTS[session_id] = recorded["port"]
             started.set()
             await stop.wait()
 
@@ -304,7 +305,7 @@ def test_gesture_ws_forwards_hello_and_frames(api_client, p3_project, sync_engin
         assert recorded["frame"] == {"type": "start", "nx": 0.5, "ny": 0.5, "seq": 1}
         assert recorded["origin"] == f"http://127.0.0.1:{recorded['port']}"
     finally:
-        debug._READY_PORTS.pop(session_id, None)
+        debug_session_mod.READY_PORTS.pop(session_id, None)
         loop.call_soon_threadsafe(stop_event["event"].set)
         thread.join(timeout=10)
         loop.close()
