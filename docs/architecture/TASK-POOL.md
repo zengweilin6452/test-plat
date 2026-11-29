@@ -12,7 +12,7 @@
 | AG-006 | P2 | 统一递归文件扫描排除策略 | domain/scan_rules.py 唯一维护目录与后缀集合；artifacts / discover 共享对象；行为差异保留 | **完成** |
 | AG-007 | P2 | 清理 Debug router 对 service 私有状态的兼容导出 | 测试直接引用 services.debug_session；router 不再导出 service state / lifecycle helper | **完成** |
 | AG-008 | P2 | 统一 viewer HTTP 转发的共同传输实现 | router/service 有相似实现，但错误语义不同 | 待分析 |
-| AG-009 | P2 | CI 安装和架构守卫确定性 | npm ci || npm install；架构测试未在 DB 前置阶段运行；测试下限 550，当前收集 772 | 待执行 |
+| AG-009 | P2 | CI 安装和架构守卫确定性 | npm ci only；架构守卫在 PostgreSQL 前执行；用例基线 772、最低门槛 700 | **实现完成（远端 CI 待执行）** |
 | AG-010 | P2 | API TS 类型从 OpenAPI 生成的收益评估 | Pydantic/OpenAPI 与人工 TS DTO 需要同步；尚无证据表明生成成本一定更低 | 待评估 |
 | AG-011 | P2 | 明确 artifacts 过期后的物理保留策略 | expires_at 只影响逻辑可用性；未发现物理 purge | **待产品决策** |
 | AG-012 | P3 | 评估 request_key 查询是否值得提取 | 同一查询在 runs router 出现 3 次 | 待评估 |
@@ -126,10 +126,11 @@
 
 ## AG-009 — CI
 
-- 锁文件存在时只使用 npm ci，不静默回退到非锁定安装。
-- 将架构守卫放入数据库测试前置阶段。
-- 单独 lint 架构守卫测试文件，或调整 Ruff 测试排除策略。
-- 更新过时的测试数量下限，使用当前收集基线并保留合理容差。
+- 前端 CI 只使用 `npm ci`，锁文件安装失败直接失败，不回退 `npm install`。
+- 在 PostgreSQL 初始化前单独运行 `tests/test_architecture.py`，并显式 Ruff lint 该测试文件。
+- 后端当前收集基线 772，CI 最低门槛设为 700（约 9% 容差）；低于门槛明确失败。
+- 本地 `npm ci`、typecheck、117 项前端测试和 production build 均已验证。
+- 当前工作分支未 push，GitHub Actions 完整运行待后续触发。
 
 ## 需要决策的任务
 

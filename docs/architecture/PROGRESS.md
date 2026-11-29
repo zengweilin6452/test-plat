@@ -78,12 +78,15 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 - router `__all__` 仅保留 HTTP router 和 WebSocket 客户端上限常量。
 - 验证：新增 router export ownership 测试、orphan runner 测试通过；其余数据库调试用例在当前无 PostgreSQL 环境下按预期跳过；Ruff 通过。
 
+**Phase 7 — CI 确定性与架构守卫前置：实现完成（远端 CI 待执行）**
+
+- Web CI 移除 `npm ci || npm install`，锁文件安装失败直接阻断。
+- 架构守卫与其 Ruff lint 在 PostgreSQL 初始化前独立执行。
+- 后端测试收集基线 772，CI 下限从 550 提升到 700，保留约 9% 的合理容差；失败信息同时显示当前基线。
+- 本地验证：`npm ci`、typecheck、117 项前端测试、production build 均通过；架构测试及 Ruff 定向检查通过。工作分支尚未 push，未声称 GitHub Actions 已运行。
+
 ## 其他已发现的高价值任务
 
-- 文件扫描排除目录 / 后缀集合在 artifacts 与 discover 中重复定义。
-- Debug router 将 debug service 内部状态和函数重新导出给历史测试；测试应迁移到真正的状态所有者。
-- CI 使用 npm ci || npm install，锁文件存在时仍允许非锁定安装回退。
-- CI 测试数量阈值仍为 550，而当前后端收集数为 772。
 - artifacts 的 expires_at 当前用于逻辑可用性判断，没有发现物理清理任务；保留策略需产品决策。
 
 ## 工作区保护
@@ -96,8 +99,7 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 
 ## 下一步顺序
 
-1. AG-009：CI 确定性安装与架构守卫前置。
-2. 对剩余 P2/P3 任务重新做收益 / 风险评估。
+1. 对剩余 P2/P3 任务重新做收益 / 风险评估。
 
 ## 验收原则
 
