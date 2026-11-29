@@ -43,7 +43,6 @@ LAYER_RANK = {
     "services": 4,
     "ws": 4,
     "routers": 5,
-    "runtime": 6,
     "main": 7,
 }
 
@@ -80,40 +79,148 @@ PACKAGE_NAME_RULE_OWNER = "domain/identity.py:PACKAGE_NAME_RE"
 # --------------------------------------------------------------------------- #
 # import 图
 # --------------------------------------------------------------------------- #
-def _module_name(path: Path) -> str:
-    return PACKAGE + ("." + ".".join(path.relative_to(APP_ROOT).with_suffix("").parts)).rstrip(".")
+def _module_name(path: Path, app_root: Path = APP_ROOT) -> str:
+    """将 __init__.py 归一为 package 名，而不是虚构的 package.__init__ 模块。"""
+    parts = list(path.relative_to(app_root).with_suffix("").parts)
+    if parts and parts[-1] == "__init__":
+        parts.pop()
+    suffix = ".".join(parts)
+    return f"{PACKAGE}.{suffix}" if suffix else PACKAGE
 
 
 def _layer(module: str) -> str:
+    """Return the top-level architectural package for an app module."""
     parts = module.split(".")
     return parts[1] if len(parts) > 1 else parts[0]
 
 
-def _imports() -> list[tuple[str, str, str, int]]:
-    """返回 (来源模块, 目标模块, 文件相对路径, 行号)，只含 app 内部 import。"""
-    files = sorted(APP_ROOT.rglob("*.py"))
-    known = {_module_name(path) for path in files}
-    found: list[tuple[str, str, str, int]] = []
+def _import_targets(
+    node: ast.AST,
+    *,
+    source: str,
+    is_package: bool,
+    known: set[str],
+) -> set[str]:
+    """解析真实的 app 内部模块依赖，覆盖 import / from / 相对及包级导入。"""
+    if isinstance(node, ast.Import):
+        return {
+            alias.name
+            for alias in node.names
+            if (alias.name == PACKAGE or alias.name.startswith(f"{PACKAGE}."))
+            and alias.name in known
+        }
+
+    if not isinstance(node, ast.ImportFrom):
+        return set()
+
+    if node.level == 0:
+        base = node.module or ""
+    else:
+        package = source if is_package else source.rpartition(".")[0]
+        package_parts = package.split(".") if package else []
+        if node.level > len(package_parts):
+            return set()
+        base_parts = package_parts[: len(package_parts) - node.level + 1]
+        base = ".".join(base_parts)
+        if node.module:
+            base = f"{base}.{node.module}" if base else node.module
+
+    if not (base == PACKAGE or base.startswith(f"{PACKAGE}.")):
+        return set()
+
+    targets: set[str] = set()
+    if base in known:
+        targets.add(base)
+
+    for alias in node.names:
+        if alias.name == "*":
+            targets.update(
+                module
+                for module in known
+                if module.startswith(f"{base}.") and module.rpartition(".")[0] == base
+            )
+            continue
+        child = f"{base}.{alias.name}"
+        if child in known:
+            targets.add(child)
+    return targets
+
+
+def _imports_from_paths(
+    paths: list[Path],
+    app_root: Path,
+) -> list[tuple[str, str, str, int]]:
+    """返回 (来源模块, 目标模块, app/ 下相对路径, 行号)。函数内 import 同样计入。"""
+    files = sorted(paths)
+    modules = {path: _module_name(path, app_root) for path in files}
+    known = set(modules.values())
+    found: set[tuple[str, str, str, int]] = set()
+
     for path in files:
-        source = _module_name(path)
+        source = modules[path]
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
-            if not isinstance(node, ast.ImportFrom):
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
                 continue
-            if node.level == 0:
-                target = node.module or ""
-                if not target.startswith(PACKAGE):
-                    continue
-            else:
-                base = source.split(".")[: len(source.split(".")) - node.level]
-                target = ".".join(base) + (f".{node.module}" if node.module else "")
-            while target and target not in known:
-                if "." not in target:
-                    break
-                target = target.rsplit(".", 1)[0]
-            if target in known and target != source:
-                found.append((source, target, path.relative_to(APP_ROOT).as_posix(), node.lineno))
-    return found
+            for target in _import_targets(
+                node,
+                source=source,
+                is_package=path.name == "__init__.py",
+                known=known,
+            ):
+                if target != source:
+                    found.add(
+                        (source, target, path.relative_to(app_root).as_posix(), node.lineno)
+                    )
+    return sorted(found)
+
+
+def _imports() -> list[tuple[str, str, str, int]]:
+    return _imports_from_paths(sorted(APP_ROOT.rglob("*.py")), APP_ROOT)
+
+
+def test_import_graph_resolves_python_import_forms(tmp_path: Path) -> None:
+    """守卫自检：包级、相对、绝对、ast.Import 和函数内延迟 import 都必须进入依赖图。"""
+    app_root = tmp_path / "app"
+    files = {
+        "__init__.py": "",
+        "services/__init__.py": "",
+        "services/run_lifecycle.py": "",
+        "consumer.py": "import app.domain.suite\nfrom app.domain import task\n",
+        "domain/__init__.py": "from . import task, suite\n",
+        "domain/task.py": "def validate():\n    from . import suite\n",
+        "domain/suite.py": "from .task import TEST_TYPES\n",
+        "runner/__init__.py": "from . import spawn\n",
+        "runner/spawn.py": "from ..services.run_lifecycle import finalize_run\n",
+    }
+    for relative, content in files.items():
+        path = app_root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    paths = sorted(app_root.rglob("*.py"))
+    edges = {(source, target) for source, target, _, _ in _imports_from_paths(paths, app_root)}
+
+    assert _module_name(app_root / "domain" / "__init__.py", app_root) == "app.domain"
+    assert ("app.domain", "app.domain.task") in edges
+    assert ("app.domain", "app.domain.suite") in edges
+    assert ("app.domain.task", "app.domain.suite") in edges
+    assert ("app.domain.suite", "app.domain.task") in edges
+    assert ("app.runner.spawn", "app.services.run_lifecycle") in edges
+    assert ("app.consumer", "app.domain.suite") in edges
+    assert ("app.consumer", "app.domain.task") in edges
+    assert not any(target.endswith(".TEST_TYPES") for _, target in edges)
+
+
+def test_all_app_modules_have_a_layer_classification() -> None:
+    """新建顶层包不得因未登记层级而静默绕过架构守卫。"""
+    modules = {_module_name(path) for path in APP_ROOT.rglob("*.py")}
+    unclassified = sorted(
+        module
+        for module in modules
+        if module != PACKAGE and _layer(module) not in LAYER_RANK
+    )
+    assert not unclassified, f"以下模块没有明确架构层级：{unclassified}"
 
 
 def test_no_upward_layer_import() -> None:
@@ -399,7 +506,10 @@ def test_package_name_detector_catches_redefinitions() -> None:
     # 反例：形状不同的正则不得被误判。
     harmless = [
         # 系统版本号：点后是数字段且为非捕获分组（真实存在于 domain/profiles.py）
-        r'''_OS_PATTERN = re.compile(r"^\s*(?P<os>android|ios|ipados|harmonyos|web)\s*[-_/ ]?\s*(?P<version>[0-9]+(?:\.[0-9]+)*)?\s*$")''',
+        (
+            r'''_OS_PATTERN = re.compile(r"^\\s*(?P<os>android|ios|ipados|harmonyos|web)'''
+            r'''\\s*[-_/ ]?\\s*(?P<version>[0-9]+(?:\\.[0-9]+)*)?\\s*$")'''
+        ),
         r'''PROJECT_CODE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,59}$")''',  # 不含点分段
         r'''_VERSION_CODE_RE = re.compile(r"\bversionCode=(\d+)\b")''',  # 未锚定
     ]

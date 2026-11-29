@@ -26,12 +26,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from .test_types import TEST_TYPES as TEST_TYPES
+
 #: test_tasks.lifecycle 的合法值（与 CHECK 一致）
 LIFECYCLES = ("draft", "ready", "archived")
 #: task_revisions.readiness 的合法值（与 CHECK 一致）
 READINESSES = ("draft", "validated")
-#: task_revisions.test_type 的合法值（与 CHECK 一致）
-TEST_TYPES = ("ui", "performance", "joint")
 
 #: 已归档任务禁止的策略名（放进 details 方便前端提示）
 ARCHIVED_PATCH_DENIED = "archived_task_immutable"
@@ -133,11 +133,11 @@ def check_readiness(
             )
         elif isinstance(manifest.get("test_type"), str):
             # 新版本清单带类型标记：按 §6.6 的清单规则逐项校验
-            from . import suite as suite_domain
+            from .suite import validate_manifest
 
             invalid.extend(
                 f"suite_version_id: {problem}"
-                for problem in suite_domain.validate_manifest(
+                for problem in validate_manifest(
                     manifest, test_type=effective_type or str(manifest["test_type"])
                 )
             )
@@ -168,7 +168,7 @@ def check_readiness(
     # 套件版本尚不存在时不做场景判定：那时"还没有场景"是 suite_version_id
     # 缺失的后果，提前报 config.perf 会把向导指到错误的步骤。
     if effective_type in ("performance", "joint") and suite_version is not None:
-        from . import suite as suite_domain
+        from .suite import PerfScenarioConflict, resolve_scenario, scenario_problems
 
         manifest = (
             suite_version.get("manifest")
@@ -180,18 +180,18 @@ def check_readiness(
         revision_perf = revision_config.get("perf")
         scenario_problems_list: list[str] = []
         try:
-            scenario, _source = suite_domain.resolve_scenario(
+            scenario, _source = resolve_scenario(
                 test_type=effective_type, manifest=manifest, revision_perf=revision_perf
             )
-        except suite_domain.PerfScenarioConflict as exc:
+        except PerfScenarioConflict as exc:
             scenario_problems_list.append(str(exc))
         else:
-            scenario_problems_list.extend(suite_domain.scenario_problems(scenario))
+            scenario_problems_list.extend(scenario_problems(scenario))
             # 「写了 perf 键但内容空」也是一种声明：不能因为合并时被当成缺省而放过。
             if "perf" in revision_config:
                 scenario_problems_list.extend(
                     problem
-                    for problem in suite_domain.scenario_problems(revision_perf)
+                    for problem in scenario_problems(revision_perf)
                     if problem not in scenario_problems_list
                 )
         invalid.extend(

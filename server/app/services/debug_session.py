@@ -5,12 +5,12 @@
 只放「没有 HTTP 语义的会话业务与进程内状态」：
 
 - viewer 端口登记表（internal ready 上报的落点，代理/WS 读它）；
-- runner 进程管理（进程表 + 命令行兜底扫描 + 跨 loop 拉起）；
+- runner 进程回收协调（共享进程表 + 命令行兜底扫描）；
 - 会话关闭编排（幂等）：控制权归还 -> state=closed -> 释放租约 -> 审计；
 - 框选验证凭证的进程内凭证库（发放 / 校验消费 / 按会话作废）。
 
 HTTP 层（端点、vendor 代理 _forward、WS 透传、视图投影）留在
-routers/debug.py。进程内 dict 由本模块持有，路由层经别名导入共享**同一
+routers/debug.py。会话内状态由本模块持有，路由层经别名导入共享**同一
 对象**（单进程 uvicorn 口径，多 worker 部署要换共享存储）。
 """
 
@@ -26,7 +26,6 @@ import re
 import secrets
 import signal
 import subprocess
-import sys
 import time
 import uuid as uuid_mod
 from datetime import UTC, datetime
@@ -40,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import settings
 from ..errors import ApiError, conflict
 from ..integrations import leases as local_leases
+from ..runner.process import find_runner_pid_by_run_id, get_process, remove_process
 
 logger = logging.getLogger(__name__)
 CLIENT_IDLE_SECONDS = 120
@@ -81,43 +81,6 @@ def register_viewer_port(session_id: str, port: int) -> None:
 # --------------------------------------------------------------------------- #
 # runner 进程管理
 # --------------------------------------------------------------------------- #
-def find_runner_pid_by_run_id(run_id: str) -> int | None:
-    """进程表丢失（API 重启过）时按命令行找该 run_id 的 runner 进程。
-
-    spawn 的命令行固定是 `python -m testdock_runner ... --run-id <run_id>`，
-    所以限定 python 进程名——否则扫描进程（powershell）自己的命令行也含
-    脚本文本，会把扫描器本身当成 runner。
-    """
-    # Interpolate only a validated UUID into the process query.
-    run_id = str(uuid_mod.UUID(run_id))
-    runner = r'(^|\s)-m\s+"?testdock_runner"?\s+"?debug"?(\s|$)'
-    marker = rf'(^|\s)--run-id\s+"?{run_id}"?(\s|$)'
-    if os.name == "nt":
-        script = (
-            "Get-CimInstance Win32_Process | Where-Object { "
-            "$_.Name -like 'python*' "
-            "-and $_.CommandLine "
-            f"-and $_.CommandLine -match '{runner}' "
-            f"-and $_.CommandLine -match '{marker}' }} "
-            "| ForEach-Object { $_.ProcessId }"
-        )
-        completed = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", "$ErrorActionPreference='Stop'; " + script],
-            capture_output=True, text=True, timeout=10, check=True,
-        )
-        candidates = completed.stdout.split()
-    else:
-        completed = subprocess.run(
-            ["ps", "-eo", "pid=,args="], capture_output=True, text=True, timeout=10, check=True,
-        )
-        candidates = [
-            line.split(None, 1)[0]
-            for line in completed.stdout.splitlines()
-            if re.search(runner, line) and re.search(marker, line)
-        ]
-    return next((int(pid) for pid in candidates if int(pid) != os.getpid()), None)
-
-
 def terminate_runner_blocking(run_id: str) -> None:
     """杀 runner 进程树（同步 subprocess，避开 Selector loop 不支持子进程的限制）。
 
@@ -125,9 +88,7 @@ def terminate_runner_blocking(run_id: str) -> None:
     runner 会漏杀，成为持有本地设备锁的孤儿（新会话 runner 全部 DeviceBusy，
     reason=local_lease_busy）。所以进程表没有时按命令行兜底扫描。
     """
-    from ..runner import spawn as spawn_mod
-
-    proc = spawn_mod.get_process(str(run_id))
+    proc = get_process(str(run_id))
     pid = proc.pid if proc is not None else None
     if pid is None:
         pid = find_runner_pid_by_run_id(str(run_id))
@@ -144,42 +105,7 @@ def terminate_runner_blocking(run_id: str) -> None:
             proc.process.wait(timeout=10)
         elif find_runner_pid_by_run_id(str(run_id)) is not None:
             raise RuntimeError("调试 runner 仍在运行")
-    spawn_mod._PROCESSES.pop(str(run_id), None)
-
-
-def spawn_runner_threadsafe(**kwargs) -> int:
-    """在独立线程 + Proactor loop 里 spawn runner。
-
-    请求处理器跑在 Selector loop（psycopg 异步需要），而 Windows 的
-    asyncio.create_subprocess_exec 只有 Proactor loop 支持；跨 loop 子进程
-    归属也不对，所以在专用线程里起一个短命 Proactor loop 完成拉起。
-    """
-    import threading
-
-    from ..runner import spawn as spawn_mod
-
-    result: dict[str, Any] = {}
-
-    def _run() -> None:
-        if sys.platform == "win32":
-            asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
-
-        async def _inner() -> None:
-            result["pid"] = await spawn_mod.spawn_runner(**kwargs)
-
-        try:
-            asyncio.run(_inner())
-        except Exception as exc:  # noqa: BLE001
-            result["error"] = exc
-
-    thread = threading.Thread(target=_run, name="debug-spawn", daemon=True)
-    thread.start()
-    thread.join(timeout=30.0)
-    if "error" in result:
-        raise result["error"]
-    if "pid" not in result:
-        raise RuntimeError("runner 拉起超时（30s）")
-    return int(result["pid"])
+    remove_process(str(run_id))
 
 
 # --------------------------------------------------------------------------- #
@@ -623,9 +549,7 @@ async def has_live_runner(session_id: str) -> bool | None:
     if cached is not None and now - cached[0] < _RUNNER_LIVENESS_TTL_SECONDS:
         return cached[1]
 
-    from ..runner import spawn as spawn_mod
-
-    if spawn_mod.get_process(sid) is not None:
+    if get_process(sid) is not None:
         _RUNNER_LIVENESS[sid] = (now, True)
         return True
     try:
@@ -1032,7 +956,6 @@ __all__ = [
     "register_viewer_port",
     "reject_unverified",
     "release_control",
-    "spawn_runner_threadsafe",
     "terminate_pid_tree",
     "terminate_runner_blocking",
 ]

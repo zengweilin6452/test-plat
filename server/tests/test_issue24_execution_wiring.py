@@ -218,7 +218,7 @@ def test_dispatch_records_started_at_and_finalize_keeps_started_before_ended(
     assert started is not None, "领取（lease_acquired）必须写入 started_at"
 
     # 模拟 runner 退出后的收敛事务（独立的、晚于领取的收敛事务）
-    from app import runtime
+    from app.services import run_lifecycle as runtime
 
     artifacts = tmp_path / "artifacts-started-at"
     artifacts.mkdir()

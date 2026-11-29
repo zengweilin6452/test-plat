@@ -72,7 +72,7 @@ def _set_test_type(engine, project_row: dict, test_type: str) -> None:
 
 def _finalize(run_id: str, artifacts_dir: Path, *, state: str = "completed",
               extra_event: dict | None = None, outcome: str | None = None):
-    from app import runtime
+    from app.services import run_lifecycle as runtime
 
     reset_db_engine(TEST_DB)
     return asyncio.run(
@@ -287,7 +287,7 @@ def test_passing_gate_clears_runner_reason_on_run(
         )
     artifacts = _write_artifacts(tmp_path, junit=JUNIT_PASSED, report=PERF_REPORT)
 
-    from app import runtime
+    from app.services import run_lifecycle as runtime
 
     reset_db_engine(TEST_DB)
     result = asyncio.run(
@@ -397,7 +397,7 @@ def test_concurrent_finalize_creates_single_original(
     run_id = make_run(state="running", request_key="atomic-conc-" + uuid.uuid4().hex[:8])
     artifacts = _write_artifacts(tmp_path, junit=JUNIT_PASSED, report=PERF_REPORT)
 
-    from app import runtime
+    from app.services import run_lifecycle as runtime
 
     reset_db_engine(TEST_DB)
 

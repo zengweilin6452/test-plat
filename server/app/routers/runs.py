@@ -1061,20 +1061,20 @@ async def cancel_run(
 
     killed = False
     if state in (runs_mod.STATE_DISPATCHING, runs_mod.STATE_RUNNING, runs_mod.STATE_FINALIZING):
-        from .. import runtime as runtime_mod
         from ..runner import spawn as spawn_mod
+        from ..services import run_lifecycle as lifecycle_mod
 
         # 先切断进程树，再释放租约：顺序反了会出现"设备已可派发、旧 runner 还在
         # 操作设备"的窗口（reconciler 的注释里写过同一条纪律）。
         killed = await spawn_mod.terminate_run_process(str(run_id))
-        await runtime_mod.finalize_run(
+        await lifecycle_mod.finalize_run(
             run_id=str(run_id),
             state=runs_mod.STATE_CANCELLED,
             outcome=None,
             reason="cancel_requested",
             project_id=project_id,
             # 取消前 runner 可能已经写出 report.json / 采集窗口：不登记产物，
-            # 报告页就会把"采集确实发生过"整块丢掉（与 spawn._finalize_after_exit
+            # 报告页就会把"采集确实发生过"整块丢掉（与 services.runner_exit.handle_runner_exit
             # 同一口径：只有 errored 才不认这些产物）。
             artifacts_dir=spawn_mod.artifacts_dir_for(str(run_id)),
             release_lease_reason="cancel_requested",
@@ -1254,7 +1254,7 @@ async def _report_view(session: AsyncSession, run_id: str) -> dict:
     - gate_evaluations 行不可变，跑完后改策略不回溯历史报告。
     - evidence 只给 id/kind/可用性；storage_key（宿主存储路径）不出报告。
     """
-    from .. import runtime as runtime_mod
+    from ..services import run_lifecycle as lifecycle_mod
 
     view = await _run_view(session, run_id)
     project_name = (
@@ -1271,7 +1271,7 @@ async def _report_view(session: AsyncSession, run_id: str) -> dict:
         for item in items
         if item["kind"] in ("report_json", "report_html", "log")
     ]
-    source = await runtime_mod.read_report_source(str(run_id)) or {}
+    source = await lifecycle_mod.read_report_source(str(run_id)) or {}
     snapshot = view["config_snapshot"] or {}
     mode = "imported" if snapshot.get("source") == "import" else "live"
 
@@ -1564,8 +1564,8 @@ async def import_run(
     run_id = str(created["id"])
     project_id = str(created["project_id"])
 
-    from .. import runtime as runtime_mod
     from ..db import get_sessionmaker
+    from ..services import run_lifecycle as lifecycle_mod
 
     duplicate = not created["created"]
     if duplicate:
@@ -1625,7 +1625,7 @@ async def import_run(
         # 目录已存在 = 上次复制已完整落盘（finalize 前中断的恢复），不再重拷；
         # 缺失（含首次导入）才走"暂存 + 原子 rename"。
         imported_dir = _import_artifacts_dir(run_id, path)
-    result = await runtime_mod.finalize_run(
+    result = await lifecycle_mod.finalize_run(
         run_id=run_id,
         state=runs_mod.STATE_COMPLETED,
         outcome=None,

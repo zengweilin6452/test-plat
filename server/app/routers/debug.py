@@ -121,9 +121,6 @@ from ..services.debug_session import (
     release_control as _release_control,
 )
 from ..services.debug_session import (
-    spawn_runner_threadsafe as _spawn_runner_threadsafe,
-)
-from ..services.debug_session import (
     terminate_runner_blocking as _terminate_runner_blocking,
 )
 
@@ -1357,7 +1354,6 @@ __all__ = [
     "_close_session",
     "_find_runner_pid_by_run_id",
     "_terminate_runner_blocking",
-    "_spawn_runner_threadsafe",
     "_issue_crop_verification",
     "_drop_crop_verifications",
     "register_viewer_port",

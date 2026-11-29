@@ -32,29 +32,11 @@ from typing import Any
 
 from ..config import settings
 from ..domain import control as control_mod
+from .process import _PROCESSES, RunnerProcess, get_process, running_run_ids
 
 logger = logging.getLogger(__name__)
 
-class RunnerProcess:
-    """Popen 的异步等待适配，同时支持 Windows Selector 与 Proactor。"""
-
-    def __init__(self, process: subprocess.Popen) -> None:
-        self.process = process
-        self.pid = process.pid
-
-    @property
-    def returncode(self):
-        return self.process.poll()
-
-    async def wait(self):
-        return await asyncio.to_thread(self.process.wait)
-
-    def kill(self):
-        self.process.kill()
-
-
-#: 运行中进程表：run_id -> 进程句柄。API 进程内唯一真源，用于 cancel/kill。
-_PROCESSES: dict[str, RunnerProcess] = {}
+#: 进程句柄和进程表由 runner.process 统一持有。
 #: 每个 run 的读日志任务（取消时取消它）
 _TAIL_TASKS: dict[str, asyncio.Task[Any]] = {}
 
@@ -354,7 +336,11 @@ async def _tail_stdout(run_id: str, process: RunnerProcess, log_path: Path) -> N
     _TAIL_TASKS.pop(run_id, None)
     logger.info("runner %s 退出 code=%s", run_id, code)
     try:
-        await _finalize_after_exit(run_id, code)
+        from ..services.runner_exit import handle_runner_exit
+
+        await handle_runner_exit(
+            run_id, code, artifacts_dir=artifacts_dir_for(run_id)
+        )
     except Exception:  # noqa: BLE001
         logger.exception("run %s 退出后收敛失败", run_id)
 
@@ -398,56 +384,6 @@ def _parse_line(line: str) -> dict[str, Any] | None:
     return parsed
 
 
-async def _finalize_after_exit(run_id: str, code: int | None) -> None:
-    """runner 退出但没上报终态（崩溃/被 kill）时由 API 兜底收敛。
-
-    这是"进程退出"这条路径上的安全网：正常路径里 runner 会先调
-/internal/runs/{id}/complete 或 /fail，这里看到 run 已经终态就直接跳过。
-    """
-    from .. import runtime as runtime_mod
-    from ..db import get_sessionmaker
-    from ..domain import runs as runs_mod
-    from ..integrations.mobile_auto import map_exit_code
-
-    sessionmaker = get_sessionmaker()
-    async with sessionmaker() as session:
-        row = (
-            await session.execute(text_project_state_sql(), {"id": run_id})
-        ).mappings().first()
-    if row is None:
-        from ..services.debug_session import close_session
-        await close_session(run_id, reason="runner_exit")
-        return
-    if row["state"] in runs_mod.TERMINAL_STATES:
-        return
-    mapped = map_exit_code(code)
-    state, outcome, reason = mapped.state, mapped.outcome, mapped.reason_code
-    if state != runs_mod.STATE_COMPLETED and row["cancel_requested_at"] is not None:
-        # 用户已受理取消、进程是被我们 taskkill 掉的：这是取消收敛，不是设备/
-        # 基础设施掉线。映射成 errored 会把"用户取消"写成"运行出错"。
-        state, outcome, reason = runs_mod.STATE_CANCELLED, None, "cancel_requested"
-    await runtime_mod.finalize_run(
-        run_id=run_id,
-        state=state,
-        outcome=outcome,
-        reason=reason,
-        project_id=str(row["project_id"]),
-        artifacts_dir=None if state == runs_mod.STATE_ERRORED else artifacts_dir_for(run_id),
-        release_lease_reason=(
-            "cancel_requested" if state == runs_mod.STATE_CANCELLED else "runner_exit"
-        ),
-        extra_event={"exit_code": code},
-    )
-
-
-def text_project_state_sql():
-    from sqlalchemy import text
-
-    return text(
-        "SELECT project_id, state, cancel_requested_at FROM test_runs WHERE id = :id"
-    )
-
-
 async def _pid_from_events(run_id: str) -> int | None:
     """runner 在 ack 事件里上报 pid；进程表丢了也能据此 taskkill。"""
     from sqlalchemy import text
@@ -475,17 +411,6 @@ async def _pid_from_events(run_id: str) -> int | None:
         if isinstance(pid, int) and pid > 0:
             return pid
     return None
-
-
-def get_process(run_id: str) -> RunnerProcess | None:
-    process = _PROCESSES.get(run_id)
-    if process is not None and process.returncode is None:
-        return process
-    return None
-
-
-def running_run_ids() -> list[str]:
-    return [rid for rid, p in _PROCESSES.items() if p.returncode is None]
 
 
 async def terminate_run_process(run_id: str, *, force: bool = True) -> bool:
@@ -563,6 +488,7 @@ __all__ = [
     "CANCEL_GRACE_SECONDS",
     "EXIT_TIMEOUT_SECONDS",
     "SpawnSpec",
+    "_PROCESSES",
     "artifacts_dir_for",
     "build_env",
     "build_spec",

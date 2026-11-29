@@ -24,7 +24,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from app import runtime
+from app.services import run_lifecycle as runtime
 from app.main import app
 from tests._p3_common import CLIENT_HEADERS, TEST_DB, reset_db_engine, requires_db
 from tests._p3_common import make_run as make_run

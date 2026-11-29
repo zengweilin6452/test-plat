@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from app import runtime
+from app.services import run_lifecycle as runtime
 
 RUN_ID = "00000000-0000-0000-0000-000000000000"
 

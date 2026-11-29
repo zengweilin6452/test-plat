@@ -36,13 +36,13 @@ from typing import Any
 
 from sqlalchemy import text
 
-from .config import settings
-from .db import get_sessionmaker
-from .domain import artifacts as artifacts_mod
-from .domain import events as events_mod
-from .domain import leases as leases_mod
-from .domain import runs as runs_mod
-from .integrations import leases as local_leases
+from ..config import settings
+from ..db import get_sessionmaker
+from ..domain import artifacts as artifacts_mod
+from ..domain import events as events_mod
+from ..domain import leases as leases_mod
+from ..domain import runs as runs_mod
+from ..integrations import leases as local_leases
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +128,7 @@ async def _advance_to(session, run_id: str, current: str, target: str, *, reason
             if bound is None:
                 # 没有绑定设备就进不了执行态（DB CHECK 会拒绝）。这是调用方的
                 # 前置条件缺失，给出可读的 409，而不是把 IntegrityError 抛成 500。
-                from .errors import conflict
+                from ..errors import conflict
 
                 raise conflict(
                     "run_without_resource",
@@ -289,7 +289,7 @@ async def _record_results(
         else:
             has_perf = True
             if report is not None:
-                from .integrations.mobile_perf import summaries_from_report
+                from ..integrations.mobile_perf import summaries_from_report
                 mapped = summaries_from_report(report)
                 for metric in mapped.rows:
                     await session.execute(text(
@@ -351,7 +351,7 @@ async def _apply_original_gate(session, run_id: str) -> dict[str, Any]:
     不再依赖"先把 run 写成 completed 再直接 UPDATE outcome"的路径。
     """
     # P2-02：判定核心在 services 层，Runtime 不再反向依赖 routers。
-    from .services.analysis import evaluate_run_original
+    from .analysis import evaluate_run_original
 
     evaluation = await evaluate_run_original(
         session,
@@ -397,7 +397,7 @@ async def finalize_run(
     async with sessionmaker() as session:
         row = await _run_row(session, rid)
     if row is None:
-        from .errors import not_found
+        from ..errors import not_found
 
         raise not_found("run", rid)
     pid = str(project_id or row["project_id"])

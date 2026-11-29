@@ -1,6 +1,6 @@
 # 架构降熵治理进度
 
-**更新日期：** 2026-11-28
+**更新日期：** 2026-11-29
 **治理分支：** refactor/architecture-entropy-20261128
 **治理工作区：** D:/workspace/claudecode-test/testplat-auto-entropy
 **起始基线：** master @ 0ff3269
@@ -34,15 +34,18 @@ Commit：9b54c80 test: isolate generated code copies
 - 原工作区代码副本数量：未改变。
 - 新临时目录：测试结束后清理。
 
-**Phase 2 — 后端依赖图与模块所有权：待执行**
+**Phase 2 — 后端依赖图与模块所有权：完成**
 
 已确认的重点：
 
-1. 修复 AST 导入解析器的包级导入漏检，并为解析器自身增加测试。
-2. 处理 domain.task ↔ domain.suite 循环。
-3. 处理 runner.spawn ↔ services.debug_session 双向依赖。
-4. 将顶层 runtime.py 迁移到正确的 application service 所有权位置，更新全部调用方并删除旧路径。
-5. 重新生成完整依赖图，保持现有唯一批准的 upward exception，不增加例外。
+1. AST 扫描器现覆盖 ast.Import / ast.ImportFrom、包级导入、相对导入和函数内延迟导入；新增解析器自检。
+2. TEST_TYPES 已迁移到 domain/test_types.py，task / suite 循环已消除。
+3. runner.process 统一进程注册表；确认 Proactor thread-safe wrapper 无调用方且当前 spawn 使用 Popen 后删除该死代码；services.debug_session 不再导入 spawn。
+4. app/runtime.py 已迁入 services/run_lifecycle.py，所有调用方已迁移并删除旧模块。
+5. services.runner_exit 作为应用层协调入口，负责将 runner 退出分派到 run 或 debug session 生命周期。
+6. 完整依赖图守卫通过：无循环、无未批准 upward edge；没有扩大批准例外。
+
+验证：架构守卫 10 项通过；后端收集 764 项测试；本批运行架构、任务/套件、runner、debug session、run lifecycle 定向测试通过，数据库条件测试按环境跳过。
 
 ## 其他已发现的高价值任务
 
@@ -65,13 +68,12 @@ Commit：9b54c80 test: isolate generated code copies
 
 ## 下一步顺序
 
-1. 后端依赖图扫描器和模块循环治理。
-2. Tasks API 增加 application / platform 服务端过滤，迁移 UI 调用方。
-3. 跨语言共享平台配置，统一 loopback allowlist 与 API prefix。
-4. 文件扫描规则唯一来源。
-5. Debug router 测试兼容导出清理。
-6. CI 确定性安装与架构守卫前置。
-7. 对剩余 P2/P3 任务重新做收益 / 风险评估。
+1. AG-004：Tasks API 增加 application / platform 服务端过滤，迁移 UI 调用方。
+2. AG-005：跨语言共享平台配置，统一 loopback allowlist 与 API prefix。
+3. AG-006：文件扫描规则唯一来源。
+4. AG-007：Debug router 测试兼容导出清理。
+5. AG-009：CI 确定性安装与架构守卫前置。
+6. 对剩余 P2/P3 任务重新做收益 / 风险评估。
 
 ## 验收原则
 

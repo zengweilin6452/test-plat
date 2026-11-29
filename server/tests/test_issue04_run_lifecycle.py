@@ -708,7 +708,7 @@ def test_cancel_running_run_registers_artifacts_already_on_disk(
     """取消也要登记已落盘的产物：joint 被取消时 report.json/采集窗口已经写出了。
 
     取消路径曾漏传 artifacts_dir，导致"采集窗口确实发生过"这件事在报告页整块
-    丢失（与 spawn._finalize_after_exit 的口径不一致）。
+    丢失（与 services.runner_exit.handle_runner_exit 的口径不一致）。
     """
     from app.config import settings
 

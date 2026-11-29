@@ -71,7 +71,7 @@ def _write_artifacts(directory: Path, *, junit: str, report: dict | None) -> Pat
 
 
 def _finalize(run_id: str, artifacts_dir: Path, extra_event: dict | None = None):
-    from app import runtime
+    from app.services import run_lifecycle as runtime
 
     reset_db_engine(TEST_DB)
     return asyncio.run(

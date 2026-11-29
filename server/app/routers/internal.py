@@ -303,12 +303,12 @@ async def complete_run(
 
     from pathlib import Path
 
-    from .. import runtime as runtime_mod
+    from ..services import run_lifecycle as lifecycle_mod
 
     outcome = body.get("outcome")
     raw_dir = body.get("artifacts_dir")
     artifacts_path = Path(str(raw_dir)) if raw_dir else None
-    result = await runtime_mod.finalize_run(
+    result = await lifecycle_mod.finalize_run(
         run_id=str(run_id),
         state=runs_mod.STATE_COMPLETED,
         outcome=outcome if outcome in runs_mod.ALL_OUTCOMES else None,
@@ -365,13 +365,13 @@ async def fail_run(
 
     from pathlib import Path
 
-    from .. import runtime as runtime_mod
+    from ..services import run_lifecycle as lifecycle_mod
 
     # 失败前也可能已有产物（joint UI 超时收口写下的 report.json / 采集窗口）；
     # 不登记的话报告页会把"采集发生过"这件事整个丢掉。
     raw_dir = body.get("artifacts_dir")
     artifacts_path = Path(str(raw_dir)) if raw_dir else None
-    result = await runtime_mod.finalize_run(
+    result = await lifecycle_mod.finalize_run(
         run_id=str(run_id),
         state=target,
         outcome=None,

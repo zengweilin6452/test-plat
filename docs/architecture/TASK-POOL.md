@@ -5,8 +5,8 @@
 | ID | 优先级 | 任务 | 当前证据 | 状态 |
 |---|---|---|---|---|
 | AG-001 | P0 | pytest 代码副本文件系统隔离 | _make_code_copy() 曾落入共享 data/code-copies | **完成** |
-| AG-002 | P1 | 修复后端 AST 依赖扫描漏检 | 忽略 ast.Import；包级导入无法解析到子模块；__init__.py 名称错误 | 待执行 |
-| AG-003 | P1 | 消除后端模块循环和错误所有权 | task/suite、runner/debug_session 双向依赖；runtime 被 routers/runner 导入 | 待执行 |
+| AG-002 | P1 | 修复后端 AST 依赖扫描漏检 | 覆盖 ast.Import / ImportFrom、包级与相对导入、__init__.py、函数内 import；10 项守卫通过 | **完成** |
+| AG-003 | P1 | 消除后端模块循环和错误所有权 | TEST_TYPES 独立目录；runner.process / services.runner_exit 明确职责；runtime 迁移；无循环 | **完成** |
 | AG-004 | P1 | Tasks API 增加 application / platform 服务端过滤 | TasksPage 在前端过滤；API 仅按 project 过滤 | 待执行 |
 | AG-005 | P1 | Loopback allowlist 和 API prefix 跨语言单一来源 | config.py、vite.config.ts、main.py、debug.py、api/client.ts 多处定义 | 待执行 |
 | AG-006 | P2 | 统一递归文件扫描排除策略 | artifacts 与 discover 维护相同目录和后缀集合 | 待执行 |
@@ -54,16 +54,16 @@
 
 - app/runtime.py 的 run finalization / report projection 职责归入 services/run_lifecycle.py，迁移所有调用方并删除旧模块，不保留无必要转发层。
 - TEST_TYPES 从 task module 抽到唯一的领域 catalog，消除 task/suite 循环；所有调用方迁移。
-- runner 退出时不再直接导入 debug session service；通过明确的退出回调或应用层协调接口完成 session close。
-- runner 进程查找 / 终止能力归 runner 所有，service 不直接操作 runner 私有 _PROCESSES。
-- 删除不再使用的 thread-safe spawn 包装；先确认所有调用方。
+- runner 退出事件通过 services.runner_exit 应用层协调服务分派到 run_lifecycle / debug_session，不由 runner.spawn 直接导入具体 debug session service。
+- runner.process 持有进程注册表、进程查找 API；debug_session 只使用公开进程接口，不访问 spawn 私有状态。
+- 确认旧 thread-safe spawn wrapper 没有调用方且 Popen 路径不需要 Proactor，已删除死代码；debug router 直接调用唯一 spawn 实现。
 
 **验收：**
 
 - 行为不变，run terminalization、debug close、orphan recovery 的关键路径有针对性测试。
-- 所有旧 import 路径和调用方完成迁移。
+- 所有旧 import 路径和调用方完成迁移；app/runtime.py 已删除。
 - 不保留兼容 wrapper，除非存在真实外部契约。
-- 相关架构守卫通过。
+- run exit、debug exit、orphan recovery 有定向测试；架构守卫 10 项通过。
 
 ## AG-004 — Tasks 服务端过滤
 
