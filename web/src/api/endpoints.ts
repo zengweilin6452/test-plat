@@ -2,7 +2,7 @@
  * 端点封装：一处维护 URL 与查询参数，页面只调用这些函数。
  * 端点清单见 docs/plan/api-design.md；当前 P1 已实现 6 个只读端点。
  */
-import { api, request } from './client'
+import { API_BASE, api, request } from './client'
 import type {
   ApplicationsResponse,
   CreateTaskRequest,
@@ -357,12 +357,12 @@ export function sendDebugKey(sessionId: string | number, name: string) {
 
 /** H.264 预览 WS 路径（Phase 2；失败时前端回退 JPEG） */
 export function debugVideoWsPath(sessionId: string | number): string {
-  return '/api/v1/ws/debug/' + encodeURIComponent(String(sessionId)) + '/video'
+  return API_BASE + '/ws/debug/' + encodeURIComponent(String(sessionId)) + '/video'
 }
 
 /** 手势 WS 路径（与预览同一 Vite/平台代理；协议由 vendor 定义） */
 export function debugGestureWsPath(sessionId: string | number): string {
-  return '/api/v1/ws/debug/' + encodeURIComponent(String(sessionId)) + '/gesture'
+  return API_BASE + '/ws/debug/' + encodeURIComponent(String(sessionId)) + '/gesture'
 }
 
 /** POST /api/v1/debug-sessions/{id}/snapshots —— 采集快照（with_tree 时一并采集层级树） */

@@ -1,0 +1,9 @@
+{
+  "api_prefix": "/api/v1",
+  "default_host": "127.0.0.1",
+  "loopback_hosts": [
+    "127.0.0.1",
+    "localhost",
+    "::1"
+  ]
+}

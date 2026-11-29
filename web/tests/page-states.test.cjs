@@ -386,7 +386,7 @@ const pageFixtures = [
     Page: TasksPage,
     path: '/tasks',
     queries: [
-      { key: ['tasks', 'saved', '', '', '', PAGE_PROJECT, PAGE_APP], data: EMPTY_LIST, target: true, errorCode: 'SSR_TASKS_ERROR' },
+      { key: ['tasks', 'saved', '', '', '', PAGE_PROJECT, PAGE_APP, 'android'], data: EMPTY_LIST, target: true, errorCode: 'SSR_TASKS_ERROR' },
     ],
   },
   {

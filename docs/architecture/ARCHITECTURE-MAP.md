@@ -44,15 +44,15 @@ FastAPI application（main / routers / ws）
 | 范围 | 现场统计 |
 |---|---:|
 | server/app Python 文件 | 71 |
-| server/app Python 行数 | 22,897 |
+| server/app Python 行数 | 22,898 |
 | web/src TypeScript / TSX 文件 | 71 |
-| web/src TypeScript / TSX 行数 | 14,764 |
+| web/src TypeScript / TSX 行数 | 14,765 |
 | 前端 CSS 文件 | 1（styles/tokens.css） |
-| 后端 pytest 收集数 | 767 |
-| 前端测试文件 | 18 |
+| 后端 pytest 收集数 | 769 |
+| 前端测试文件 | 18（117 tests） |
 | 后端架构守卫现有测试 | 10 |
 
-前端静态导入扫描得到 423 条本地导入边，未发现循环依赖或路径别名导入。前端已有分层测试；本轮尚未在隔离工作区重新安装 npm 依赖并运行完整前端验证。
+前端静态导入扫描得到 423 条本地导入边，未发现循环依赖或路径别名导入。本轮执行 npm ci 后，前端 117 项测试、TypeScript typecheck 和生产构建均通过。
 
 后端架构守卫现已修复导入解析，并新增解析器自检；当前 10 项守卫测试通过，未发现循环依赖或未批准的上行依赖。
 
@@ -68,6 +68,7 @@ FastAPI application（main / routers / ws）
 | errors.py | 错误码注册表、标准错误构造 | 错误码唯一来源 |
 | db.py | Async engine、session factory | 数据库连接基础设施唯一入口 |
 | config.py | 环境变量和运行配置 | 后端配置权威入口 |
+| config/platform.json | API prefix、默认 host、loopback allowlist | Python / Vite / PowerShell 共享的平台配置唯一来源 |
 | integrations/ | 外部工具、源代码发现、文件系统适配 | 不向上依赖 routers |
 | runner/ | runner 进程启动与日志 tail（spawn.py）、共享进程注册表（process.py） | 不直接依赖具体业务会话服务；退出语义交给 services.runner_exit 协调 |
 | scheduler/ | dispatch、周期性 reconcile | 负责调度，不复制领域状态规则 |
@@ -179,8 +180,8 @@ Tasks UI
 | 错误码 | server/app/errors.py | 已有注册表与契约测试，保留 |
 | 项目 / 应用身份规则 | domain/identity.py | 已有唯一来源检查，保留 |
 | 内部控制端点 | domain/control.py | 已有唯一来源检查，保留 |
-| API prefix | main.py、routers/debug.py、web/src/api/client.ts | 同一语义存在多处定义，待统一 |
-| Loopback host allowlist | config.py、web/vite.config.ts | 跨语言重复，安全策略可能漂移 |
+| API prefix | config/platform.json → config.API_PREFIX / web API_BASE | main、debug、runs、浏览器 HTTP / WebSocket、dev_up health URL 共用；vendor viewer API 路径保持独立 |
+| Loopback host allowlist / default host | config/platform.json | Python、Vite、PowerShell 均读取同一列表与默认 host，各入口独立 fail-closed 校验 |
 | 文件扫描排除规则 | domain/artifacts.py、integrations/discover.py | 目录和后缀集合重复，注释要求同一口径 |
 | Test type catalog | domain/test_types.py | task 与 suite 共享同一枚举来源，不互相导入常量 |
 | API DTO | schemas.py + OpenAPI snapshot + TS 类型 | 后端契约有快照；TS 类型目前人工维护，生成方案待评估 |
@@ -207,7 +208,7 @@ Tasks UI
 
 ## 9. 安全与生产约束
 
-- 本项目是本地优先系统；Loopback allowlist 是安全边界。
+- 本项目是本地优先系统；config/platform.json 的 loopback allowlist 是安全边界，任何放开都必须先补齐认证。
 - X-TestDock-Client 是客户端来源 / 写操作保护机制，不应误当成用户身份认证。
 - 内部 runner 控制协议使用独立 token。
 - vendor/ 是不可变第三方快照，CI 会校验其同步状态。
@@ -221,7 +222,7 @@ Tasks UI
 
 - Task / Suite：domain/task*、domain/suite.py、services/tasks.py、services/suites.py、对应 routers 与 tests。
 - Run lifecycle：services/run_lifecycle.py、services/runner_exit.py、routers/runs.py、routers/internal.py、runner/spawn.py、对应 tests。
-- Debug lifecycle：services/debug_session.py、runner/debug.py、runner/process.py、routers/debug.py、viewer / WebSocket tests。
+- Debug lifecycle：services/debug_session.py、runner/process.py、routers/debug.py、viewer / WebSocket tests。
 - Frontend API：web/src/api/*、OpenAPI contract tests。
 - Frontend design system：web/src/styles/tokens.css、基础 UI components。
 - Platform config：config.py、vite.config.ts、共享配置契约。

@@ -402,7 +402,7 @@ def render_platform_report_html(report: Mapping[str, Any]) -> str:
     <p class="muted">证据文件请在平台的报告抽屉中下载；本页面为只读视图。</p>
   </section>
 
-  <footer>由 TestDock 平台渲染 · 与 GET /api/v1/runs/{esc(report.get('runId'))}/report 为同一份快照</footer>
+  <footer>由 TestDock 平台渲染 · 与平台报告 API 使用同一份快照</footer>
 </main>
 </body>
 </html>

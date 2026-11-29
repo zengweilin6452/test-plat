@@ -3,11 +3,12 @@
 默认值对齐 docs/plan/development-plan.md：
 - 数据库: EDB 便携 PG 17.6，端口 55432，用户 testdock（无密码，trust，仅回环）
 - 产物目录: data/artifacts/<project_id>/<run_id>/
-- 绑定: 127.0.0.1:8000（首期无登录，仅回环，D5）
+- 绑定: config/platform.json 的 default_host（首期无登录，仅回环，D5）
 """
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -22,10 +23,12 @@ load_dotenv(REPO_ROOT / ".env", override=False)
 #: 放在 config.py（最低层）而不是从包元数据读：未安装环境下读 pyproject 不可靠。
 APP_VERSION = "0.1.0"
 
-#: 允许的服务绑定地址（P1-03）：首期没有登录认证，API / Web 只能绑定回环。
-#: 未实现认证、Origin 校验与 CSRF 之前，任何非回环绑定一律启动失败；
-#: 未来要支持局域网访问，必须先补齐身份认证，而不是放开这个名单。
-LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
+#: 跨语言共享的平台基础配置：Python、Vite 和 dev_up.ps1 均读取同一 JSON。
+_PLATFORM_CONFIG_PATH = REPO_ROOT / "config" / "platform.json"
+_PLATFORM_CONFIG = json.loads(_PLATFORM_CONFIG_PATH.read_text(encoding="utf-8"))
+API_PREFIX: str = str(_PLATFORM_CONFIG["api_prefix"])
+DEFAULT_HOST: str = str(_PLATFORM_CONFIG["default_host"])
+LOOPBACK_HOSTS: frozenset[str] = frozenset(_PLATFORM_CONFIG["loopback_hosts"])
 
 
 def ensure_loopback_host(value: str) -> str:
@@ -37,7 +40,7 @@ def ensure_loopback_host(value: str) -> str:
     if normalized not in LOOPBACK_HOSTS:
         raise ValueError(
             f"绑定地址 {value!r} 不是回环地址。首期服务没有登录认证，"
-            "只允许绑定 127.0.0.1 / localhost / ::1；如需局域网访问，"
+            f"只允许绑定 {' / '.join(sorted(LOOPBACK_HOSTS))}；如需局域网访问，"
             "必须先设计身份认证、Origin 校验与 CSRF 防护，不能仅开放 Host。"
         )
     return normalized
@@ -47,7 +50,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="TESTDOCK_", env_file=REPO_ROOT / ".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://testdock@127.0.0.1:55432/testdock"
-    host: str = "127.0.0.1"
+    host: str = DEFAULT_HOST
     port: int = Field(8000, validation_alias=AliasChoices("TESTDOCK_PORT", "TESTDOCK_API_PORT"))
 
     data_dir: Path = REPO_ROOT / "data"

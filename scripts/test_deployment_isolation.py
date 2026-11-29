@@ -31,6 +31,8 @@ class DeploymentTests(unittest.TestCase):
     def test_root_env_and_startup(self):
         with tempfile.TemporaryDirectory(prefix='testdock deployment ') as temp:
             root = Path(temp)
+            (root / 'config').mkdir()
+            shutil.copy(ROOT / 'config/platform.json', root / 'config/platform.json')
             for name in ('config.py', 'deployment.py'):
                 (root / 'server/app').mkdir(parents=True, exist_ok=True)
                 shutil.copy(ROOT / 'server/app' / name, root / 'server/app' / name)

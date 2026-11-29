@@ -8,11 +8,11 @@
 | AG-002 | P1 | 修复后端 AST 依赖扫描漏检 | 覆盖 ast.Import / ImportFrom、包级与相对导入、__init__.py、函数内 import；10 项守卫通过 | **完成** |
 | AG-003 | P1 | 消除后端模块循环和错误所有权 | TEST_TYPES 独立目录；runner.process / services.runner_exit 明确职责；runtime 迁移；无循环 | **完成** |
 | AG-004 | P1 | Tasks API 增加 application / platform 服务端过滤 | GET /tasks 支持 UUID application_id + platform；TasksPage 移除本地过滤；OpenAPI 与 typecheck 通过；DB 集成测试待环境 | **实现完成** |
-| AG-005 | P1 | Loopback allowlist 和 API prefix 跨语言单一来源 | config.py、vite.config.ts、main.py、debug.py、api/client.ts 多处定义 | 待执行 |
+| AG-005 | P1 | Loopback allowlist 和 API prefix 跨语言单一来源 | config/platform.json 被 Python、Vite、PowerShell 读取；API_PREFIX / API_BASE、生成 URL 与 dev_up health path 统一 | **完成** |
 | AG-006 | P2 | 统一递归文件扫描排除策略 | artifacts 与 discover 维护相同目录和后缀集合 | 待执行 |
 | AG-007 | P2 | 清理 Debug router 对 service 私有状态的兼容导出 | 多个测试通过 routers.debug 访问 service 状态和函数 | 待执行 |
 | AG-008 | P2 | 统一 viewer HTTP 转发的共同传输实现 | router/service 有相似实现，但错误语义不同 | 待分析 |
-| AG-009 | P2 | CI 安装和架构守卫确定性 | npm ci || npm install；架构测试未在 DB 前置阶段运行；测试下限 550，当前收集 760 | 待执行 |
+| AG-009 | P2 | CI 安装和架构守卫确定性 | npm ci || npm install；架构测试未在 DB 前置阶段运行；测试下限 550，当前收集 769 | 待执行 |
 | AG-010 | P2 | API TS 类型从 OpenAPI 生成的收益评估 | Pydantic/OpenAPI 与人工 TS DTO 需要同步；尚无证据表明生成成本一定更低 | 待评估 |
 | AG-011 | P2 | 明确 artifacts 过期后的物理保留策略 | expires_at 只影响逻辑可用性；未发现物理 purge | **待产品决策** |
 | AG-012 | P3 | 评估 request_key 查询是否值得提取 | 同一查询在 runs router 出现 3 次 | 待评估 |
@@ -86,17 +86,18 @@
 
 **范围：**
 
-- 将 loopback host allowlist 与 API prefix 放入一个可由 Python 和 Vite 读取的共享静态配置。
-- Python、Vite、前端 API client 全部读取同一来源。
-- 不改变默认监听行为、URL 或安全策略。
-- 删除旧常量定义，增加一致性测试。
+- 将 API prefix、default host 和 loopback host allowlist 放入仓库根 `config/platform.json`。
+- Python `config.py`、Vite `vite.config.ts`、PowerShell `scripts/dev_up.ps1` 读取同一 JSON。
+- `main.py`、debug / runs router、浏览器 API client 和 WebSocket URL 共用同一 API prefix。
+- Vite API proxy root 从 API prefix 派生；dev_up health URL 使用同一 prefix。
+- vendor viewer 自己的 `/api/v1/*` 协议不属于平台 API prefix，不替换。
 
 **验收：**
 
-- 每个概念只有一个静态定义。
-- backend startup、Vite config、frontend build 通过。
-- 不通过环境变量默认值在多个语言中重复定义。
-
+- 每个概念只有一个静态定义；错误消息也从共享 allowlist 生成。
+- Python loopback 测试、Vite build、frontend 117 tests、typecheck 通过。
+- PowerShell dev_up AST 解析通过；OpenAPI contract 不变。
+- 默认监听行为、API URL 和安全策略不变；无环境变量默认值重复定义。
 ## AG-006 — 文件扫描规则
 
 **范围：**

@@ -5,10 +5,10 @@
 #   $env:TESTDOCK_API_PORT=8010; $env:TESTDOCK_WEB_PORT=5174; ...
 #
 # 统一配置（环境变量，默认值与 config.py / vite.config.ts 一致）:
-#   TESTDOCK_HOST              API 绑定地址（默认 127.0.0.1）
+#   TESTDOCK_HOST              API 绑定地址（默认值见 config/platform.json）
 #   TESTDOCK_API_PORT          API 端口（默认 8000）
 #   TESTDOCK_WEB_PORT          Vite 端口（默认 5173）
-#   TESTDOCK_WEB_HOST          Vite 绑定地址（默认 127.0.0.1）
+#   TESTDOCK_WEB_HOST          Vite 绑定地址（默认值见 config/platform.json）
 #   TESTDOCK_PYTHON            Python 解释器（默认 python，可含空格路径）
 #   TESTDOCK_WEB_DIR           web 目录（默认安装目录下 web）
 #   TESTDOCK_RUNTIME_DIR       PID 记录与日志目录（默认安装目录下 .runtime/dev）
@@ -20,8 +20,11 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot "load_env.ps1")
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$HostAddr = if ($env:TESTDOCK_HOST) { $env:TESTDOCK_HOST } else { '127.0.0.1' }
-$WebHost = if ($env:TESTDOCK_WEB_HOST) { $env:TESTDOCK_WEB_HOST } else { '127.0.0.1' }
+$SharedPlatformConfig = Get-Content -LiteralPath (Join-Path $RepoRoot 'config/platform.json') -Raw | ConvertFrom-Json
+$ApiPrefix = [string]$SharedPlatformConfig.api_prefix
+$DefaultHost = [string]$SharedPlatformConfig.default_host
+$HostAddr = if ($env:TESTDOCK_HOST) { $env:TESTDOCK_HOST } else { $DefaultHost }
+$WebHost = if ($env:TESTDOCK_WEB_HOST) { $env:TESTDOCK_WEB_HOST } else { $DefaultHost }
 $ApiPort = if ($env:TESTDOCK_PORT) { [int]$env:TESTDOCK_PORT } elseif ($env:TESTDOCK_API_PORT) { [int]$env:TESTDOCK_API_PORT } else { 8000 }
 $WebPort = if ($env:TESTDOCK_WEB_PORT) { [int]$env:TESTDOCK_WEB_PORT } else { 5173 }
 $Python = if ($env:TESTDOCK_PYTHON) { $env:TESTDOCK_PYTHON } else { 'python' }
@@ -31,10 +34,10 @@ if (-not [IO.Path]::IsPathRooted($RunDir)) { $RunDir = Join-Path $RepoRoot $RunD
 $ServerDir = Join-Path $RepoRoot 'server'
 # 回环约束（P1-03）：首期无登录认证，API / Web 只能绑定回环。这里是启动前的
 # 快速失败；config.py 与 vite.config.ts 各自有同样的校验作为应用自身保护。
-$LoopbackHosts = @('127.0.0.1', 'localhost', '::1')
+$LoopbackHosts = @($SharedPlatformConfig.loopback_hosts)
 foreach ($pair in @(@('TESTDOCK_HOST', $HostAddr), @('TESTDOCK_WEB_HOST', $WebHost))) {
     if ($LoopbackHosts -notcontains $pair[1]) {
-        throw "$($pair[0])=$($pair[1]) 不是回环地址。首期服务没有登录认证，只允许绑定 127.0.0.1 / localhost / ::1。"
+        throw "$($pair[0])=$($pair[1]) 不是回环地址。首期服务没有登录认证，只允许绑定 $($LoopbackHosts -join ' / ')。"
     }
 }
 # 构建身份：/health 与 /capabilities 要能报出实际提交；正式安装没有 git 时留空，不猜。
@@ -56,7 +59,7 @@ function Test-PortInUse([int]$Port, [string]$BindHost) {
 
 function Get-PlatformHealth([string]$Url) {
     try {
-        $resp = Invoke-RestMethod -Uri "$Url/api/v1/health" -TimeoutSec 3
+        $resp = Invoke-RestMethod -Uri "${Url}${ApiPrefix}/health" -TimeoutSec 3
         # 只认 TestDock 自己的健康响应：陌生进程返回 200 不算本平台就绪
         return ($resp.version -and $resp.db -and $resp.vendor)
     } catch { return $false }

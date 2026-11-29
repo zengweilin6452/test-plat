@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .config import APP_VERSION, formal_start_blocker, scheduler_enabled, settings
+from .config import API_PREFIX, APP_VERSION, formal_start_blocker, scheduler_enabled, settings
 from .db import get_session
 from .errors import ApiError, redact_sensitive
 from .routers import (
@@ -114,7 +114,6 @@ app = FastAPI(
 )
 
 
-API_PREFIX = "/api/v1"
 
 
 @app.middleware("http")
@@ -292,7 +291,7 @@ def _vendor_state(name: str) -> str:
     return "present" if (root / _VENDOR_MARKERS[name]).is_file() else "incomplete"
 
 
-@app.get("/api/v1/health")
+@app.get(f"{API_PREFIX}/health")
 async def health(session: AsyncSession = Depends(get_session)) -> dict[str, object]:
     """存活与能力探测分开呈现（工单 21、AC-INT-02/03）：
 

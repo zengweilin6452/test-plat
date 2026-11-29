@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import settings
+from ..config import API_PREFIX, settings
 from ..db import get_session
 from ..dependencies import require_client_header
 from ..domain import artifacts as artifacts_mod
@@ -233,7 +233,7 @@ async def list_runs(
                 "progress": progress.get(row["id"]),
                 "resource": row["resource_name"],
                 # 在线查看入口也由后端拼（前端不自己拼路径）；只有完成的运行有报告
-                "view_url": f"/api/v1/runs/{row['id']}/report/view"
+                "view_url": f"{API_PREFIX}/runs/{row['id']}/report/view"
                 if row["state"] == "completed"
                 else None,
                 "started_at": row["started_at"],
@@ -1121,13 +1121,13 @@ async def list_run_artifacts(
     for item in items:
         # 复核后的三态：available 才给下载入口；missing/expired 给原因不给假链接
         item["download_url"] = (
-            "/api/v1/runs/%s/artifacts/%s/download" % (run_id, item["id"])
+            f"{API_PREFIX}/runs/{run_id}/artifacts/{item['id']}/download"
             if item["availability"] == "available"
             else None
         )
         # HTML 报告产物额外给在线查看入口（浏览器内嵌渲染，不触发下载）
         item["view_url"] = (
-            f"/api/v1/runs/{run_id}/artifacts/{item['id']}/view"
+            f"{API_PREFIX}/runs/{run_id}/artifacts/{item['id']}/view"
             if item["availability"] == "available" and item["kind"] == "report_html"
             else None
         )
@@ -1355,11 +1355,11 @@ async def _report_view(session: AsyncSession, run_id: str) -> dict:
                 "unavailable_reason": item.get("unavailable_reason"),
                 "created_at": item.get("created_at"),
                 # 只有 available 给下载入口；missing/expired 不提供假链接（AC-REP-03）
-                "download_url": f"/api/v1/runs/{run_id}/artifacts/{item['id']}/download"
+                "download_url": f"{API_PREFIX}/runs/{run_id}/artifacts/{item['id']}/download"
                 if item["availability"] == "available"
                 else None,
                 # HTML 报告产物给在线查看入口（同 download 的三态纪律）
-                "view_url": f"/api/v1/runs/{run_id}/artifacts/{item['id']}/view"
+                "view_url": f"{API_PREFIX}/runs/{run_id}/artifacts/{item['id']}/view"
                 if item["availability"] == "available" and item["kind"] == "report_html"
                 else None,
             }
@@ -1447,7 +1447,7 @@ async def _report_view(session: AsyncSession, run_id: str) -> dict:
         "reasonText": view["not_tested_reason"] or view["reason_code"],
         "evaluatedAt": view["ended_at"],
         # 在线查看入口（前端不自己拼路径）；没有 HTML 产物时端点会渲染平台报告页
-        "view_url": f"/api/v1/runs/{run_id}/report/view",
+        "view_url": f"{API_PREFIX}/runs/{run_id}/report/view",
         "mode": source.get("mode") or mode,
         "vendorReports": vendor_reports,
         "junit": source.get("junit") or {},

@@ -56,15 +56,20 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 - OpenAPI 基线与开发计划同步。
 - 验证：SQL 过滤单元测试、OpenAPI 契约测试、前端 TypeScript typecheck 通过。数据库集成用例已补充，但当前环境未设置 `TESTDOCK_TEST_DATABASE_URL`，未执行。
 
+**Phase 4 — 跨语言平台配置单一来源：完成**
+
+- 新建仓库根 `config/platform.json`，唯一维护 API prefix、默认 host 和 loopback allowlist。
+- Python config、Vite config、PowerShell dev_up 均读取同一 JSON；各入口继续独立拒绝非回环 host。
+- main / debug / runs router、浏览器 API client、WebSocket URL、dev_up health URL 使用同一 API prefix；vendor viewer API 保持独立。
+- 运行 URL 和 report HTML 不再保留第二套平台 API 前缀。
+- 验证：Python 定向测试、Ruff、OpenAPI check、PowerShell AST、部署隔离测试 2 项、前端 117 tests、typecheck、production build 全部通过。
+
 ## 其他已发现的高价值任务
 
-- Tasks 页面当前按 application 过滤的逻辑位于前端；API 仅按 project 过滤，导致同一项目下不同 application 的数据被重复拉取。
-- Loopback host allowlist 在 Python 和 Vite 中重复定义。
-- API prefix 在后端 main、debug router 和前端 API client 中重复定义。
 - 文件扫描排除目录 / 后缀集合在 artifacts 与 discover 中重复定义。
 - Debug router 将 debug service 内部状态和函数重新导出给历史测试；测试应迁移到真正的状态所有者。
 - CI 使用 npm ci || npm install，锁文件存在时仍允许非锁定安装回退。
-- CI 测试数量阈值仍为 550，而当前后端收集数为 760。
+- CI 测试数量阈值仍为 550，而当前后端收集数为 769。
 - artifacts 的 expires_at 当前用于逻辑可用性判断，没有发现物理清理任务；保留策略需产品决策。
 
 ## 工作区保护
@@ -77,11 +82,10 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 
 ## 下一步顺序
 
-1. AG-005：跨语言共享平台配置，统一 loopback allowlist 与 API prefix。
-2. AG-006：文件扫描规则唯一来源。
-3. AG-007：Debug router 测试兼容导出清理。
-4. AG-009：CI 确定性安装与架构守卫前置。
-5. 对剩余 P2/P3 任务重新做收益 / 风险评估。
+1. AG-006：文件扫描规则唯一来源。
+2. AG-007：Debug router 测试兼容导出清理。
+3. AG-009：CI 确定性安装与架构守卫前置。
+4. 对剩余 P2/P3 任务重新做收益 / 风险评估。
 
 ## 验收原则
 

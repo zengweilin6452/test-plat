@@ -10,19 +10,17 @@
 | Web = 127.0.0.1   | 允许 |
 | Web = 0.0.0.0     | 拒绝 |
 
-后端校验在 config.Settings 的字段校验器（导入配置即失败，不依赖启动脚本）；
-Web 侧校验在 web/vite.config.ts（vite 启动即失败）；dev_up.ps1 另有启动前
-快速失败。最后一条静态断言守住三处名单不漂移。
+后端、Vite 与 dev_up.ps1 都读取仓库根 config/platform.json；
+每个入口仍独立执行 fail-closed 校验，避免启动脚本被绕过。
 """
 
 from __future__ import annotations
 
-from pathlib import Path
+import json
 
 import pytest
+from app.config import API_PREFIX, DEFAULT_HOST, LOOPBACK_HOSTS, REPO_ROOT, Settings, ensure_loopback_host
 from pydantic import ValidationError
-
-from app.config import REPO_ROOT, Settings, ensure_loopback_host
 
 _ALLOWED = ["127.0.0.1", "localhost", "LocalHost", "::1", "[::1]"]
 _REJECTED = [
@@ -64,18 +62,41 @@ def test_settings_reject_non_loopback_api_host():
             _settings_with_host(host)
 
 
-def test_vite_config_and_dev_script_carry_the_same_guard():
-    """Web = 0.0.0.0 必须被 vite 配置层拒绝；三处名单必须同时存在。"""
+def test_shared_platform_config_is_the_single_source():
+    shared = json.loads((REPO_ROOT / "config" / "platform.json").read_text(encoding="utf-8"))
+    assert API_PREFIX == shared["api_prefix"]
+    assert DEFAULT_HOST == shared["default_host"]
+    assert LOOPBACK_HOSTS == frozenset(shared["loopback_hosts"])
+
+
+def test_vite_and_dev_script_consume_the_shared_guard():
+    """Web = 0.0.0.0 仍须被 Vite 和启动脚本拒绝，但白名单只定义一次。"""
     vite_config = (REPO_ROOT / "web" / "vite.config.ts").read_text(encoding="utf-8")
-    assert "TESTDOCK_WEB_HOST" in vite_config, "vite 配置必须消费 TESTDOCK_WEB_HOST"
-    assert "assertLoopback" in vite_config, "vite 配置必须做回环校验"
-    for host in ("127.0.0.1", "localhost", "::1"):
-        assert host in vite_config
+    assert "platform.json" in vite_config
+    assert "platformConfig.loopback_hosts" in vite_config
+    assert "platformConfig.default_host" in vite_config
+    assert "apiProxyPrefix" in vite_config
+    assert "assertLoopback" in vite_config
+    assert "new Set(['127.0.0.1'" not in vite_config
 
     dev_up = (REPO_ROOT / "scripts" / "dev_up.ps1").read_text(encoding="utf-8")
-    assert "TESTDOCK_WEB_HOST" in dev_up and "TESTDOCK_HOST" in dev_up
-    assert "回环地址" in dev_up, "dev_up.ps1 必须有回环快速失败"
+    assert "config/platform.json" in dev_up
+    assert "SharedPlatformConfig.loopback_hosts" in dev_up
+    assert "SharedPlatformConfig.default_host" in dev_up
+    assert "${Url}${ApiPrefix}/health" in dev_up
+    assert "回环地址" in dev_up
+    assert "@('127.0.0.1', 'localhost', '::1')" not in dev_up
 
-    config_py = Path(__file__).resolve().parent.parent / "app" / "config.py"
-    text = config_py.read_text(encoding="utf-8")
-    assert "LOOPBACK_HOSTS" in text and "ensure_loopback_host" in text
+
+def test_api_prefix_is_shared_by_server_and_browser():
+    main = (REPO_ROOT / "server" / "app" / "main.py").read_text(encoding="utf-8")
+    debug = (REPO_ROOT / "server" / "app" / "routers" / "debug.py").read_text(encoding="utf-8")
+    runs = (REPO_ROOT / "server" / "app" / "routers" / "runs.py").read_text(encoding="utf-8")
+    client = (REPO_ROOT / "web" / "src" / "api" / "client.ts").read_text(encoding="utf-8")
+    endpoints = (REPO_ROOT / "web" / "src" / "api" / "endpoints.ts").read_text(encoding="utf-8")
+
+    assert "API_PREFIX" in main and 'API_PREFIX = "/api/v1"' not in main
+    assert "API_PREFIX" in debug and 'API_PREFIX = "/api/v1"' not in debug
+    assert "API_PREFIX" in runs
+    assert "platform.json" in client and "API_BASE = platformConfig.api_prefix" in client
+    assert "API_BASE + '/ws/debug/'" in endpoints

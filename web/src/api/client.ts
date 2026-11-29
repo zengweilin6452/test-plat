@@ -2,7 +2,7 @@
  * 后端 API 客户端。
  *
  * 约定（docs/plan/api-design.md）：
- * - base path /api/v1，Vite dev 已把 /api 代理到 127.0.0.1:8000。
+ * - base path 来自 config/platform.json；Vite dev 根据同一配置生成 API 代理前缀。
  * - 所有错误返回统一信封 { code, message, request_id }，本模块把它转成 ApiError 抛出，
  *   调用方拿到的永远是结构化错误，不需要再判断 HTTP 状态码。
  * - 不吞异常、不返回假数据：网络失败原样抛出，UI 用 Empty / Notice 展示，
@@ -10,8 +10,9 @@
  */
 
 import type { ApiErrorEnvelope } from '../types'
+import * as platformConfig from '../../../config/platform.json'
 
-export const API_BASE = '/api/v1'
+export const API_BASE = platformConfig.api_prefix
 
 export class ApiError extends Error {
   /** 后端错误码，如 TASK_NOT_FOUND / GATE_NOT_EVALUATED */

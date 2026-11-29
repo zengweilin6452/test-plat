@@ -150,17 +150,42 @@ function assertOnlyApp(html, appId) {
   if (appId) assert.ok(!html.includes(other), `应用 ${appId === APP_A ? 'A' : 'B'} 范围混入了 ${other}`)
 }
 
-test('常用配置按当前应用渲染，清除应用后恢复项目范围且缓存键随应用变化', async () => {
+test('TasksPage passes application and target scope to the server and renders the returned scope', async () => {
   const { TasksPage } = require('../src/pages/TasksPage.tsx')
+  const endpoints = require('../src/api/endpoints.ts')
+  const originalFetchTasks = endpoints.fetchTasks
   const items = [task(APP_A, 'A'), task(APP_B, 'B')]
   const seed = (client) => {
-    client.setQueryData(['tasks', 'saved', '', '', '', PROJECT], { items })
     for (const appId of [APP_A, APP_B, null]) {
-      client.setQueryData(['tasks', 'saved', '', '', '', PROJECT, appId], { items })
+      const scopedItems = appId ? items.filter((item) => item.application.id === appId) : items
+      client.setQueryData(
+        ['tasks', 'saved', '', '', '', PROJECT, appId, 'android'],
+        { items: scopedItems },
+      )
     }
   }
-  for (const appId of [APP_A, APP_B, null]) {
-    assertOnlyApp(await renderScopedPage(TasksPage, appId, seed), appId)
+  let requested
+  endpoints.fetchTasks = async (...args) => {
+    requested = args
+    const appId = args[7]
+    const scopedItems = appId ? items.filter((item) => item.application.id === appId) : items
+    return { items: scopedItems, total: scopedItems.length }
+  }
+  try {
+    for (const appId of [APP_A, APP_B, null]) {
+      const html = await renderScopedPage(TasksPage, appId, seed, async (client) => {
+        const query = client.getQueryCache().getAll().find((entry) =>
+          entry.queryKey[0] === 'tasks' && typeof entry.options.queryFn === 'function')
+        await query.options.queryFn({ signal: new AbortController().signal, client })
+      })
+      assertOnlyApp(html, appId)
+      assert.equal(requested[5], PROJECT)
+      assert.equal(requested[6], true)
+      assert.equal(requested[7], appId)
+      assert.equal(requested[8], 'android')
+    }
+  } finally {
+    endpoints.fetchTasks = originalFetchTasks
   }
 })
 

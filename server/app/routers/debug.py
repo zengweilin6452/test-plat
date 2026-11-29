@@ -52,7 +52,7 @@ from fastapi import APIRouter, Body, Depends, Request, Response, WebSocket, WebS
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import settings
+from ..config import API_PREFIX, settings
 from ..db import get_session
 from ..dependencies import require_client_header
 from ..domain import leases as leases_mod
@@ -128,7 +128,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["debug"])
 
-API_PREFIX = "/api/v1"
 #: 调试会话缺省时长（DB CHECK 要求 expires_at > created_at）
 DEFAULT_SESSION_SECONDS = 3600
 #: 每个调试会话的 WS 客户端上限（§3.2）
