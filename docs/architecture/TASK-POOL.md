@@ -13,9 +13,9 @@
 | AG-007 | P2 | 清理 Debug router 对 service 私有状态的兼容导出 | 测试直接引用 services.debug_session；router 不再导出 service state / lifecycle helper | **完成** |
 | AG-008 | P2 | 统一 viewer HTTP 转发的共同传输实现 | services.debug_session.request_viewer 共享 HTTP client；router 409 / service 503 缺失端口语义保留 | **完成** |
 | AG-009 | P2 | CI 安装和架构守卫确定性 | npm ci only；架构守卫在 PostgreSQL 前执行；用例基线 775、最低门槛 700 | **实现完成（远端 CI 待执行）** |
-| AG-010 | P2 | API TS 类型从 OpenAPI 生成的收益评估 | Pydantic/OpenAPI 与人工 TS DTO 需要同步；尚无证据表明生成成本一定更低 | 待评估 |
+| AG-010 | P2 | API TS 类型从 OpenAPI 生成的收益评估 | runtime OpenAPI 有 49 schemas，但 49 个响应仍为无 properties 的 generic object；前端还含 UI / vendor 类型 | **暂缓** |
 | AG-011 | P2 | 明确 artifacts 过期后的物理保留策略 | expires_at 只影响逻辑可用性；未发现物理 purge | **待产品决策** |
-| AG-012 | P3 | 评估 request_key 查询是否值得提取 | 同一查询在 runs router 出现 3 次 | 待评估 |
+| AG-012 | P3 | 评估 request_key 查询是否值得提取 | 同一 SELECT 在 _insert_run 内出现 2 次，分别用于插入前检查与冲突后重查 | **暂缓** |
 | AG-013 | P3 | 前端 query key 工厂 | 多处 query keys 分散，但 wizard 的重复 key 是有意共享缓存 | 暂缓 |
 | AG-014 | P3 | 大模块拆分 | DebugDrawer、runs router、leases 较大，但有状态 / 事务 / 时间耦合 | 暂缓 |
 
@@ -137,4 +137,17 @@
 
 **AG-011 artifacts retention：** 当前过期意味着不可用还是必须物理删除？删除前需确定 grace period、运行中引用、审计要求、恢复方式和磁盘清理触发条件。决策前只记录风险，不实现删除。
 
-**AG-010 OpenAPI type generation：** 先比较生成代码、开发依赖、CI、手写 UI 类型边界和迁移成本；若不能减少总复杂度则保持现状。
+**AG-010 OpenAPI type generation — 评估结论：暂缓。**
+
+- `docs/contracts/openapi.json` 是稳定投影，当前没有 `components.schemas`。
+- runtime `app.openapi()` 有 49 个 schema，但有 49 个响应仍为无 properties 的 generic object，生成结果无法覆盖真实响应结构。
+- `web/src/types.ts` 混有 `TargetScope`、`DisplayStatus`、`TestModule` 等 UI 类型；`web/src/api/types.ts` 还包含 vendor passthrough / report 类型，不能由平台 OpenAPI 完整生成。
+- 全量生成会新增生成器依赖、生成文件和 CI 步骤，却仍需保留大量手写类型；当前净复杂度收益不足。
+- 复议条件：先补齐核心 API 的显式 response_model，并让契约基线保留 schemas；届时只生成确实能替代的 API DTO。
+
+**AG-012 request_key query — 评估结论：暂缓。**
+
+- `runs.py::_insert_run` 中同一 SELECT 只有两处：插入前快速检查，以及 `ON CONFLICT DO NOTHING` 后的并发竞争重查。
+- 两处位于同一幂等事务流程，语义清晰；提取 helper 只会增加跳转，不会消除业务规则或减少真实重复实现。
+
+**AG-013 / AG-014：** 暂缓。wizard query key 的共享缓存是有意行为；大模块不按行数机械拆分，待出现独立职责或真实修改冲突再拆。

@@ -91,6 +91,13 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 - router 和 service 继续各自解析端口并映射错误：router 未激活仍返回 409 `debug_session_not_active`；service 未激活仍返回 503 `viewer_unavailable`；上游不可达两边均返回 503。
 - 新增 3 项无数据库测试，验证共享 transport 参数及两条调用链的错误语义；相关 debug tests、Ruff 和 architecture guard 通过。
 
+**Phase 9 — 剩余治理任务收益评估：完成**
+
+- AG-010：暂不引入 OpenAPI → TypeScript 生成器。稳定 OpenAPI 投影没有 schemas；runtime 有 49 个 schemas，但仍有 49 个 generic response；前端 DTO 还混有 UI-only 与 vendor passthrough 类型。
+- AG-012：不提取 request_key SELECT helper。两次查询分别服务插入前幂等检查与并发冲突后的重查，保留局部事务流程更清楚。
+- AG-013 / AG-014：暂缓。wizard 的 query key 共享是有意设计；大模块不按行数机械拆分。
+- 当前唯一需要产品决策的遗留项是 AG-011 artifacts 过期后的物理保留策略；未得到保留期 / 清理规则前不实现 purge。
+
 ## 其他已发现的高价值任务
 
 - artifacts 的 expires_at 当前用于逻辑可用性判断，没有发现物理清理任务；保留策略需产品决策。
@@ -105,7 +112,7 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 
 ## 下一步顺序
 
-1. 对剩余 P2/P3 任务重新做收益 / 风险评估。
+1. 等待 AG-011 retention policy 产品决策；其他 P2/P3 已评估并暂缓。
 
 ## 验收原则
 
