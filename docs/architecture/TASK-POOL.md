@@ -11,8 +11,8 @@
 | AG-005 | P1 | Loopback allowlist 和 API prefix 跨语言单一来源 | config/platform.json 被 Python、Vite、PowerShell 读取；API_PREFIX / API_BASE、生成 URL 与 dev_up health path 统一 | **完成** |
 | AG-006 | P2 | 统一递归文件扫描排除策略 | domain/scan_rules.py 唯一维护目录与后缀集合；artifacts / discover 共享对象；行为差异保留 | **完成** |
 | AG-007 | P2 | 清理 Debug router 对 service 私有状态的兼容导出 | 测试直接引用 services.debug_session；router 不再导出 service state / lifecycle helper | **完成** |
-| AG-008 | P2 | 统一 viewer HTTP 转发的共同传输实现 | router/service 有相似实现，但错误语义不同 | 待分析 |
-| AG-009 | P2 | CI 安装和架构守卫确定性 | npm ci only；架构守卫在 PostgreSQL 前执行；用例基线 772、最低门槛 700 | **实现完成（远端 CI 待执行）** |
+| AG-008 | P2 | 统一 viewer HTTP 转发的共同传输实现 | services.debug_session.request_viewer 共享 HTTP client；router 409 / service 503 缺失端口语义保留 | **完成** |
+| AG-009 | P2 | CI 安装和架构守卫确定性 | npm ci only；架构守卫在 PostgreSQL 前执行；用例基线 775、最低门槛 700 | **实现完成（远端 CI 待执行）** |
 | AG-010 | P2 | API TS 类型从 OpenAPI 生成的收益评估 | Pydantic/OpenAPI 与人工 TS DTO 需要同步；尚无证据表明生成成本一定更低 | 待评估 |
 | AG-011 | P2 | 明确 artifacts 过期后的物理保留策略 | expires_at 只影响逻辑可用性；未发现物理 purge | **待产品决策** |
 | AG-012 | P3 | 评估 request_key 查询是否值得提取 | 同一查询在 runs router 出现 3 次 | 待评估 |
@@ -121,8 +121,9 @@
 
 ## AG-008 — viewer 转发
 
-- viewer 转发只抽取共同 HTTP 传输；保留 session-not-active 与 viewer-unavailable 的不同错误语义。
-- 不在此任务中拆分 DebugDrawer 或 WebSocket 状态机。
+- `services.debug_session.request_viewer(port, ...)` 唯一维护 viewer HTTP client、URL 构造、timeout 和 trust_env 策略。
+- router / service 各自负责端口解析与错误映射：router 缺失端口仍为 409 `debug_session_not_active`；service 缺失端口仍为 503 `viewer_unavailable`；上游不可达两边均为 503。
+- 新增无数据库测试覆盖 transport 参数与错误语义；不拆分 DebugDrawer 或 WebSocket 状态机。
 
 ## AG-009 — CI
 

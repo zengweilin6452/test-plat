@@ -563,6 +563,20 @@ async def has_live_runner(session_id: str) -> bool | None:
     return alive
 
 
+async def request_viewer(
+    port: int,
+    method: str,
+    path: str,
+    *,
+    json_body: Any = None,
+    headers: dict[str, str] | None = None,
+) -> httpx.Response:
+    """Send one HTTP request to a local viewer port without applying API error policy."""
+    url = f"http://127.0.0.1:{int(port)}{path}"
+    async with httpx.AsyncClient(timeout=30.0, trust_env=False) as client:
+        return await client.request(method, url, json=json_body, headers=headers)
+
+
 async def _forward(
     session_id: str,
     method: str,
@@ -584,10 +598,10 @@ async def _forward(
             "viewer 上游不可达：会话未激活或端口未回报",
             {"session_id": str(session_id)},
         )
-    url = f"http://127.0.0.1:{port}{path}"
     try:
-        async with httpx.AsyncClient(timeout=30.0, trust_env=False) as client:
-            upstream = await client.request(method, url, json=json_body, headers=headers)
+        upstream = await request_viewer(
+            port, method, path, json_body=json_body, headers=headers
+        )
     except (httpx.HTTPError, OSError) as exc:
         raise ApiError(
             503,
@@ -952,6 +966,7 @@ __all__ = [
     "last_close_reason",
     "prune_crop_verifications",
     "public_holder_id",
+    "request_viewer",
     "reclaim_stale_local_holder",
     "register_viewer_port",
     "reject_unverified",

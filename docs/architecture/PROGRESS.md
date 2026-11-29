@@ -82,8 +82,14 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 
 - Web CI 移除 `npm ci || npm install`，锁文件安装失败直接阻断。
 - 架构守卫与其 Ruff lint 在 PostgreSQL 初始化前独立执行。
-- 后端测试收集基线 772，CI 下限从 550 提升到 700，保留约 9% 的合理容差；失败信息同时显示当前基线。
+- 后端测试收集基线 775，CI 下限从 550 提升到 700，保留约 9% 的合理容差；失败信息同时显示当前基线。
 - 本地验证：`npm ci`、typecheck、117 项前端测试、production build 均通过；架构测试及 Ruff 定向检查通过。工作分支尚未 push，未声称 GitHub Actions 已运行。
+
+**Phase 8 — Debug viewer HTTP 传输归一：完成**
+
+- 抽取 `services.debug_session.request_viewer(port, ...)`，唯一维护本地 URL、30 秒 timeout、`trust_env=False` 与 HTTP request。
+- router 和 service 继续各自解析端口并映射错误：router 未激活仍返回 409 `debug_session_not_active`；service 未激活仍返回 503 `viewer_unavailable`；上游不可达两边均返回 503。
+- 新增 3 项无数据库测试，验证共享 transport 参数及两条调用链的错误语义；相关 debug tests、Ruff 和 architecture guard 通过。
 
 ## 其他已发现的高价值任务
 

@@ -199,10 +199,10 @@ async def _forward(
             "调试会话尚未激活或 viewer 端口未回报，无法代理",
             {"session_id": str(session_id)},
         )
-    url = f"http://127.0.0.1:{port}{path}"
     try:
-        async with httpx.AsyncClient(timeout=30.0, trust_env=False) as client:
-            upstream = await client.request(method, url, json=json_body, headers=headers)
+        upstream = await _debug_session_service.request_viewer(
+            port, method, path, json_body=json_body, headers=headers
+        )
     except (httpx.HTTPError, OSError) as exc:
         raise ApiError(
             503,

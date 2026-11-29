@@ -44,11 +44,11 @@ FastAPI application（main / routers / ws）
 | 范围 | 现场统计 |
 |---|---:|
 | server/app Python 文件 | 72 |
-| server/app Python 行数 | 22,832 |
+| server/app Python 行数 | 22,847 |
 | web/src TypeScript / TSX 文件 | 71 |
 | web/src TypeScript / TSX 行数 | 14,765 |
 | 前端 CSS 文件 | 1（styles/tokens.css） |
-| 后端 pytest 收集数 | 772 |
+| 后端 pytest 收集数 | 775 |
 | 前端测试文件 | 18（117 tests） |
 | 后端架构守卫现有测试 | 10 |
 
