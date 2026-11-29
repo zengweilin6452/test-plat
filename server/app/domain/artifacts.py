@@ -224,7 +224,7 @@ _INSERT_SQL = text(
 
 
 def retention_days_from_settings() -> int:
-    """产物保留天数（<=0 表示未配置保留策略，不写 expires_at）。"""
+    """产物逻辑可用天数（<=0 表示不设置 expires_at，不影响文件物理保留）。"""
     from ..config import settings
 
     try:
@@ -250,8 +250,8 @@ async def register_files(
     必须在调用方事务内执行：finalize 要求"产物行 + state=completed"原子可见，
     否则前端会看到"已完成但没有产物"。
 
-    配置了保留期（retention_days 或 TESTDOCK_ARTIFACT_RETENTION_DAYS）时同时写
-    expires_at：证据的 expired 状态由此真实可达，而不是只有 DB 手工行才能出现。
+    配置了逻辑可用期限（retention_days 或 TESTDOCK_ARTIFACT_RETENTION_DAYS）时写
+    expires_at：到期后读路径将证据标记为 expired 并关闭访问入口；不删除磁盘文件。
     """
     days = retention_days if retention_days is not None else retention_days_from_settings()
     expires_at = (
@@ -321,8 +321,8 @@ def effective_availability(
 ) -> tuple[str, str | None]:
     """计算证据的**当前**可用性（三态）与不可用原因。
 
-    数据库里的 availability 是登记时的声明；文件被清理、保留期到期都不改行，
-    所以读的时候要按磁盘与 expires_at 复核，否则报告永远显示 available、
+    数据库里的 availability 是登记时的声明；文件缺失或逻辑可用期到期都不改行，
+    到期只关闭业务访问，不物理删除文件。读的时候按磁盘与 expires_at 复核，否则报告永远显示 available、
     下载门控形同虚设（工单 05）：
 
     - 已声明 missing/expired 的行保持声明值（清扫/人工标记的可信来源）；

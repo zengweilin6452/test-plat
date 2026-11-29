@@ -48,7 +48,7 @@ FastAPI application（main / routers / ws）
 | web/src TypeScript / TSX 文件 | 71 |
 | web/src TypeScript / TSX 行数 | 14,765 |
 | 前端 CSS 文件 | 1（styles/tokens.css） |
-| 后端 pytest 收集数 | 775 |
+| 后端 pytest 收集数 | 776 |
 | 前端测试文件 | 18（117 tests） |
 | 后端架构守卫现有测试 | 10 |
 
@@ -81,7 +81,7 @@ FastAPI application（main / routers / ws）
 - domain/task.py、domain/suite.py：任务与测试套件规则。
 - domain/runs.py、domain/events.py：运行状态和事件。
 - domain/leases.py：资源租约与 fencing 约束。
-- domain/artifacts.py：制品元数据、路径和可用性规则。
+- domain/artifacts.py：制品元数据、路径和可用性规则；expires_at 只控制逻辑可用性，不触发物理删除。
 - domain/scan_rules.py：递归扫描共享目录 / 后缀排除规则。
 - domain/gates.py：质量门禁。
 - domain/control.py：内部控制端点契约。

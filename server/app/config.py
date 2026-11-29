@@ -71,8 +71,8 @@ class Settings(BaseSettings):
     #: 并允许假执行配置。正式启动（缺省）检测到假执行时拒绝启动（工单 07）。
     demo_mode: bool = False
 
-    #: 产物保留天数（<=0 表示未配置保留策略，登记时不写 expires_at）。
-    #: 配置后证据的 expired 状态按 expires_at 真实可达（工单 05）。
+    #: 产物逻辑可用天数（<=0 表示不设置 expires_at）。
+    #: 到期后只将产物标记为 expired 并关闭访问入口；不删除磁盘文件。
     artifact_retention_days: int = 0
 
     @field_validator("host", mode="after")

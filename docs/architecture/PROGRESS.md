@@ -96,7 +96,14 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 - AG-010：暂不引入 OpenAPI → TypeScript 生成器。稳定 OpenAPI 投影没有 schemas；runtime 有 49 个 schemas，但仍有 49 个 generic response；前端 DTO 还混有 UI-only 与 vendor passthrough 类型。
 - AG-012：不提取 request_key SELECT helper。两次查询分别服务插入前幂等检查与并发冲突后的重查，保留局部事务流程更清楚。
 - AG-013 / AG-014：暂缓。wizard 的 query key 共享是有意设计；大模块不按行数机械拆分。
-- 当前唯一需要产品决策的遗留项是 AG-011 artifacts 过期后的物理保留策略；未得到保留期 / 清理规则前不实现 purge。
+- AG-011 的产品决策已在 2026-11-29 明确：逻辑过期、文件物理保留；不实现自动 purge。
+
+**Phase 10 — Artifact 逻辑过期 / 物理保留策略：决策完成**
+
+- 用户确认：`expires_at` 到期后只将产物标记为 `expired`，关闭查看 / 下载入口；文件与元数据继续保留。
+- 不增加自动 purge、定时清理或到期文件删除。长期磁盘占用是明确接受的成本。
+- 更新 config / artifact domain 注释，明确 `artifact_retention_days` 控制逻辑可用期限，不控制物理文件生命周期。
+- 新增无数据库回归测试，验证过期后状态为 `expired / retention_expired`，磁盘文件仍存在且内容不变。
 
 ## 其他已发现的高价值任务
 
@@ -112,7 +119,7 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 
 ## 下一步顺序
 
-1. 等待 AG-011 retention policy 产品决策；其他 P2/P3 已评估并暂缓。
+1. AG-011 决策已完成；其他 P2/P3 已评估并暂缓。当前治理分支可进入最终验收。
 
 ## 验收原则
 

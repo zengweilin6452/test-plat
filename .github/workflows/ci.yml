@@ -128,7 +128,7 @@ jobs:
           if db_skips:
               sys.exit(f"数据库测试被跳过 {len(db_skips)} 个，CI 未接通测试连接")
           min_test_cases = 700
-          baseline_test_cases = 775
+          baseline_test_cases = 776
           if len(cases) < min_test_cases:
               sys.exit(
                   f"只执行了 {len(cases)} 个用例，低于门槛 {min_test_cases}（当前基线 {baseline_test_cases}）"

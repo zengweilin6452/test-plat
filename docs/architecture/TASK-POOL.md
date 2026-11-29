@@ -14,7 +14,7 @@
 | AG-008 | P2 | 统一 viewer HTTP 转发的共同传输实现 | services.debug_session.request_viewer 共享 HTTP client；router 409 / service 503 缺失端口语义保留 | **完成** |
 | AG-009 | P2 | CI 安装和架构守卫确定性 | npm ci only；架构守卫在 PostgreSQL 前执行；用例基线 775、最低门槛 700 | **实现完成（远端 CI 待执行）** |
 | AG-010 | P2 | API TS 类型从 OpenAPI 生成的收益评估 | runtime OpenAPI 有 49 schemas，但 49 个响应仍为无 properties 的 generic object；前端还含 UI / vendor 类型 | **暂缓** |
-| AG-011 | P2 | 明确 artifacts 过期后的物理保留策略 | expires_at 只影响逻辑可用性；未发现物理 purge | **待产品决策** |
+| AG-011 | P2 | 明确 artifacts 过期后的物理保留策略 | 用户已确认：expires_at 到期只关闭业务访问；文件持续保留，不自动 purge | **决策完成** |
 | AG-012 | P3 | 评估 request_key 查询是否值得提取 | 同一 SELECT 在 _insert_run 内出现 2 次，分别用于插入前检查与冲突后重查 | **暂缓** |
 | AG-013 | P3 | 前端 query key 工厂 | 多处 query keys 分散，但 wizard 的重复 key 是有意共享缓存 | 暂缓 |
 | AG-014 | P3 | 大模块拆分 | DebugDrawer、runs router、leases 较大，但有状态 / 事务 / 时间耦合 | 暂缓 |
@@ -135,7 +135,12 @@
 
 ## 需要决策的任务
 
-**AG-011 artifacts retention：** 当前过期意味着不可用还是必须物理删除？删除前需确定 grace period、运行中引用、审计要求、恢复方式和磁盘清理触发条件。决策前只记录风险，不实现删除。
+**AG-011 artifacts retention — 决策完成：逻辑过期、物理保留。**
+
+- `expires_at` 到期后，API / 报告将产物标记为 `expired`，不再提供 view / download 入口。
+- 文件和 artifacts 元数据继续保留；不增加自动 purge、定时清理或过期文件删除。
+- 过期文件持续占用磁盘空间，这是当前明确接受的成本；未来若需释放空间，必须另行提出独立清理策略与审批，不得复用逻辑过期机制偷偷删除。
+- 新增无数据库回归测试：过期产物不可用，但文件仍存在且内容不变。
 
 **AG-010 OpenAPI type generation — 评估结论：暂缓。**
 
