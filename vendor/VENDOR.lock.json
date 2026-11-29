@@ -28,7 +28,7 @@
       "target": "mobile_perf",
       "git_head": "9b7159a6d7a632928fea81e6936f452955e787f2",
       "files": 223,
-      "bytes": 29310150,
+      "bytes": 29310553,
       "include": [
         "src/mobile_perf",
         "dist/solopi",
@@ -1393,8 +1393,8 @@
       "size": 19668
     },
     "mobile_perf/tests/unit/test_kit.py": {
-      "sha256": "0ff90a84f9d06648e6a2c18792d038181c71d414fd7dcbe5980b24cf1183c055",
-      "size": 50003
+      "sha256": "f48108ad7e143e7ddb9fde973fbccdd649d22207b5fb24d05d981d91a97c5d6b",
+      "size": 50406
     },
     "mobile_perf/tests/unit/test_kit_collect.py": {
       "sha256": "cbd7372c34325d0e04c7ba4ee3cfb61cdaceabe61a9bbab2909e6298d0ec37cd",
