@@ -95,6 +95,10 @@ npm ci
 npx vite              # http://127.0.0.1:5173（生产构建用 npm run build）
 ```
 
+在 Orca 里新建 worktree 时，Orca 按仓库根 `orca.yaml` 的 `scripts.setup`
+（`npm ci --prefix web`）自动安装前端依赖；若你本机的 Orca 仓库设置里另配了 setup
+脚本，会以本机设置为准。
+
 ### 4. 首次使用（无需改源码或直接操作数据库）
 
 1. 打开 `#/onboarding`，按真实数据计算待办；引导可跳过，之后仍可返回。
