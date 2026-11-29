@@ -1,8 +1,8 @@
 # 架构降熵治理进度
 
 **更新日期：** 2026-11-29
-**治理分支：** feat/worktree-lifecycle-governance
-**治理工作区：** D:/workspace/claudecode-test/testplat-auto-lifecycle
+**治理分支：** feat/worktree-lifecycle-governance（已合入 master）
+**治理工作区：** D:/workspace/claudecode-test/testplat-auto-lifecycle（已合入并清理）
 **起始基线：** master @ e1a9fb8
 
 ## 当前阶段
@@ -130,7 +130,7 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 - 达到验收条件后 commit，不无限扩大测试范围。
 
 
-**Phase 11 — Agent Worktree 生命周期治理：实现完成（待合并）**
+**Phase 11 — Agent Worktree 生命周期治理：完成并合入 master**
 
 - 新增标准库 Python 工具：默认 dry-run；只有显式 --apply 才删除候选 worktree。
 - 候选必须位于约定 Agent 托管目录、工作区无 tracked / untracked / ignored 变更、HEAD 可证明已合入目标分支，且 tip commit 至少 24 小时前。
@@ -138,3 +138,10 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 - 本地分支默认保留；可选使用 git branch -d 删除，绝不强制删除。
 - 清理元数据追加到 .git/worktree-lifecycle/archive.jsonl；不复制或删除本地数据库和其他 ignored 数据。
 - 新增 post-merge hook，只做 dry-run 报告；新增临时 Git 仓库安全测试，并纳入 CI。
+
+- 最终提交：904facc；已 fast-forward 合入本地 master。
+- 定向验证：Ruff 通过；13 项临时 Git 仓库测试通过。
+- 本地真实仓库 dry-run 扫描 12 个 worktree，0 个可安全清理候选；所有有本地数据、未合入或外部路径均保留。
+- 已在主工作区启用 core.hooksPath=.githooks，并实际运行 post-merge 报告；Hook 只读，不执行删除。
+- 已删除本次开发 worktree 和本地分支；只清理本 worktree 自身生成的 Ruff / Python 缓存，其他 Agent worktree 未触碰。
+- CI 已加入 Ruff 与生命周期安全测试步骤；GitHub Actions 远端运行尚未触发。

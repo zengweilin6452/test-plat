@@ -18,7 +18,7 @@
 | AG-012 | P3 | 评估 request_key 查询是否值得提取 | 同一 SELECT 在 _insert_run 内出现 2 次，分别用于插入前检查与冲突后重查 | **暂缓** |
 | AG-013 | P3 | 前端 query key 工厂 | 多处 query keys 分散，但 wizard 的重复 key 是有意共享缓存 | 暂缓 |
 | AG-014 | P3 | 大模块拆分 | DebugDrawer、runs router、leases 较大，但有状态 / 事务 / 时间耦合 | 暂缓 |
-| AG-015 | P1 | Agent Worktree 生命周期治理 | 默认只读扫描；clean + merged + aged + managed 才可清理；ignored / local data / locked / external 保留 | **实现完成（待合并）** |
+| AG-015 | P1 | Agent Worktree 生命周期治理 | 默认只读扫描；clean + merged + aged + managed 才可清理；ignored / local data / locked / external 保留；13 项测试通过 | **完成** |
 
 ## AG-001 — pytest 文件系统隔离
 
