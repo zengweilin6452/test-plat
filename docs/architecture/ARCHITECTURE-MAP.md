@@ -43,12 +43,12 @@ FastAPI application（main / routers / ws）
 
 | 范围 | 现场统计 |
 |---|---:|
-| server/app Python 文件 | 71 |
-| server/app Python 行数 | 22,898 |
+| server/app Python 文件 | 72 |
+| server/app Python 行数 | 22,899 |
 | web/src TypeScript / TSX 文件 | 71 |
 | web/src TypeScript / TSX 行数 | 14,765 |
 | 前端 CSS 文件 | 1（styles/tokens.css） |
-| 后端 pytest 收集数 | 769 |
+| 后端 pytest 收集数 | 771 |
 | 前端测试文件 | 18（117 tests） |
 | 后端架构守卫现有测试 | 10 |
 
@@ -82,6 +82,7 @@ FastAPI application（main / routers / ws）
 - domain/runs.py、domain/events.py：运行状态和事件。
 - domain/leases.py：资源租约与 fencing 约束。
 - domain/artifacts.py：制品元数据、路径和可用性规则。
+- domain/scan_rules.py：递归扫描共享目录 / 后缀排除规则。
 - domain/gates.py：质量门禁。
 - domain/control.py：内部控制端点契约。
 
@@ -182,7 +183,7 @@ Tasks UI
 | 内部控制端点 | domain/control.py | 已有唯一来源检查，保留 |
 | API prefix | config/platform.json → config.API_PREFIX / web API_BASE | main、debug、runs、浏览器 HTTP / WebSocket、dev_up health URL 共用；vendor viewer API 路径保持独立 |
 | Loopback host allowlist / default host | config/platform.json | Python、Vite、PowerShell 均读取同一列表与默认 host，各入口独立 fail-closed 校验 |
-| 文件扫描排除规则 | domain/artifacts.py、integrations/discover.py | 目录和后缀集合重复，注释要求同一口径 |
+| 文件扫描排除规则 | domain/scan_rules.py | artifacts / discover / run_import 共用目录和后缀集合；隐藏文件与 symlink 策略仍由调用方负责 |
 | Test type catalog | domain/test_types.py | task 与 suite 共享同一枚举来源，不互相导入常量 |
 | API DTO | schemas.py + OpenAPI snapshot + TS 类型 | 后端契约有快照；TS 类型目前人工维护，生成方案待评估 |
 | UI 设计 token | styles/tokens.css | 单一 CSS 文件，无第二套 token 系统 |

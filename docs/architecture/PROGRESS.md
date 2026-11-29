@@ -64,12 +64,19 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 - 运行 URL 和 report HTML 不再保留第二套平台 API 前缀。
 - 验证：Python 定向测试、Ruff、OpenAPI check、PowerShell AST、部署隔离测试 2 项、前端 117 tests、typecheck、production build 全部通过。
 
+**Phase 5 — 文件扫描规则单一来源：完成**
+
+- 新建 `domain/scan_rules.py`，唯一维护 `SKIP_DIRS` 与 `SKIP_SUFFIXES`。
+- `domain.artifacts` 和 `integrations.discover` 共享同一对象；`run_import` 继续通过 artifacts 的公开重导出复用。
+- 删除旧私有别名，不合并扫描流程；artifacts 的隐藏文件过滤与 discover 的符号链接 / 路径边界策略保持不变。
+- 验证：新增 2 项无数据库测试，code-copy、execution-copy、execution wiring、static tests 通过；Ruff 通过。
+
 ## 其他已发现的高价值任务
 
 - 文件扫描排除目录 / 后缀集合在 artifacts 与 discover 中重复定义。
 - Debug router 将 debug service 内部状态和函数重新导出给历史测试；测试应迁移到真正的状态所有者。
 - CI 使用 npm ci || npm install，锁文件存在时仍允许非锁定安装回退。
-- CI 测试数量阈值仍为 550，而当前后端收集数为 769。
+- CI 测试数量阈值仍为 550，而当前后端收集数为 771。
 - artifacts 的 expires_at 当前用于逻辑可用性判断，没有发现物理清理任务；保留策略需产品决策。
 
 ## 工作区保护
@@ -82,10 +89,9 @@ Phase 2 commit：`67f547a refactor(server): close architecture dependency cycles
 
 ## 下一步顺序
 
-1. AG-006：文件扫描规则唯一来源。
-2. AG-007：Debug router 测试兼容导出清理。
-3. AG-009：CI 确定性安装与架构守卫前置。
-4. 对剩余 P2/P3 任务重新做收益 / 风险评估。
+1. AG-007：Debug router 测试兼容导出清理。
+2. AG-009：CI 确定性安装与架构守卫前置。
+3. 对剩余 P2/P3 任务重新做收益 / 风险评估。
 
 ## 验收原则
 

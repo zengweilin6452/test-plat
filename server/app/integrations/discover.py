@@ -38,6 +38,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ..domain.scan_rules import SKIP_DIRS, SKIP_SUFFIXES
+
 #: collect-only 的超时（秒）。套件很大时 collect 也可能慢，给足 120s。
 DISCOVER_TIMEOUT_S = 120
 #: 失败时回给前端的 stderr 尾巴行数（需求：末 200 行）
@@ -47,12 +49,6 @@ STDERR_TAIL_LINES = 200
 CODE_COPY_SCHEMA_VERSION = 1
 #: 副本旁车文件后缀（放在副本目录外，不参与副本摘要）
 CODE_COPY_SIDECAR_SUFFIX = ".code-copy.json"
-
-#: 复制/校验时跳过的缓存目录与临时文件（与 domain/artifacts.py 同一口径）
-_SKIP_DIR_NAMES = frozenset(
-    {".pytest_cache", "__pycache__", ".git", ".cache", ".ipynb_checkpoints"}
-)
-_SKIP_SUFFIXES = frozenset({".pyc", ".pyo", ".tmp", ".part", ".swp"})
 
 #: Windows reparse point 属性（junction / symlink / mount point）
 _FILE_ATTRIBUTE_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
@@ -297,7 +293,7 @@ def _reject_tree_links(root: Path, *, source_id: str) -> None:
     """
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         for name in dirnames:
-            if name in _SKIP_DIR_NAMES:
+            if name in SKIP_DIRS:
                 continue
             if _is_link_like(Path(dirpath) / name):
                 raise SourceBoundaryError(
@@ -306,7 +302,7 @@ def _reject_tree_links(root: Path, *, source_id: str) -> None:
                     source_id=source_id,
                 )
         for name in filenames:
-            if Path(name).suffix.lower() in _SKIP_SUFFIXES:
+            if Path(name).suffix.lower() in SKIP_SUFFIXES:
                 continue
             if _is_link_like(Path(dirpath) / name):
                 raise SourceBoundaryError(
@@ -436,7 +432,7 @@ def _iter_regular_files(root: Path) -> list[tuple[str, Path, os.stat_result]]:
         kept: list[str] = []
         for name in sorted(dirnames):
             child = Path(dirpath) / name
-            if name in _SKIP_DIR_NAMES:
+            if name in SKIP_DIRS:
                 continue
             if _is_link_like(child):
                 raise CodeCopyError("code_copy_corrupt", "副本内包含符号链接或交接点")
@@ -444,7 +440,7 @@ def _iter_regular_files(root: Path) -> list[tuple[str, Path, os.stat_result]]:
         dirnames[:] = kept
         for name in sorted(filenames):
             path = Path(dirpath) / name
-            if path.suffix.lower() in _SKIP_SUFFIXES:
+            if path.suffix.lower() in SKIP_SUFFIXES:
                 continue
             if _is_link_like(path):
                 raise CodeCopyError("code_copy_corrupt", "副本内包含符号链接")

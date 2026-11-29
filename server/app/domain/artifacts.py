@@ -35,6 +35,8 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .scan_rules import SKIP_DIRS, SKIP_SUFFIXES
+
 #: artifacts.kind 的合法取值（与 0001_initial.py 的 CHECK 完全一致）
 ARTIFACT_KINDS: tuple[str, ...] = (
     "screenshot",
@@ -48,14 +50,7 @@ ARTIFACT_KINDS: tuple[str, ...] = (
     "other",
 )
 
-#: 扫描 / 导入复制时跳过的目录与后缀（缓存、临时文件、被移动过的产物）。
-#: 公开常量：导入通道（routers/runs.py）按同一口径过滤复制集，
-#: 登记口径与磁盘口径一致，也避免把源目录里的隐藏/敏感文件带进可下载证据。
-SKIP_DIRS = frozenset({".pytest_cache", "__pycache__", ".git", ".cache", ".ipynb_checkpoints"})
-SKIP_SUFFIXES = frozenset({".pyc", ".pyo", ".tmp", ".part", ".swp"})
-_SKIP_DIRS = SKIP_DIRS  # 兼容旧名
-_SKIP_SUFFIXES = SKIP_SUFFIXES
-
+#: 公开重导出共享排除规则，导入通道可继续复用同一对象。
 #: 单文件哈希上限（超过就不登记，避免把视频整段读进内存）
 MAX_HASH_BYTES = 512 * 1024 * 1024
 
@@ -145,10 +140,10 @@ def scan_artifacts(
         return []
     found: list[ScannedFile] = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS)
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
         for filename in sorted(filenames):
             path = Path(dirpath) / filename
-            if path.suffix.lower() in _SKIP_SUFFIXES or filename.startswith("."):
+            if path.suffix.lower() in SKIP_SUFFIXES or filename.startswith("."):
                 continue
             try:
                 stat = path.stat()
