@@ -25,7 +25,9 @@
 
 合计 **355 文件 / 42.8 MiB**（mobile_auto 132 / 14.82 MiB，mobile_perf 223 / 27.95 MiB），全部入 git（apk 与 adb 二进制换取可复现）。其中二进制占大头：`platform-tools` 16.72 MiB、`dist/solopi` 7.62 MiB、`tools/adb` 9.16 MiB。
 
-> 边界：vendor 只收「运行必需的代码 + 回归基线 + 少量契约说明」。`docs/` 整体与 `GLOSSARY.md` 不在清单内，因此 vendor 内 README 的相对文档链接是死链——这是既定的取舍，理由见 §5.1。
+> 边界：vendor 只收「运行必需的代码 + 回归基线 + 少量契约说明」，且两个包的清单**并不对称**：
+> - `mobile_auto` 收 `GLOSSARY.md` 与 `docs/{integration.md,validation.md}`（上表第 4、5 项），其 README 没有相对链接，故无死链。
+> - `mobile_perf` **不收** `GLOSSARY.md`，也不收 `docs/`（含 `docs/adr/`），只收 `README.md` 与 `pyproject.toml`。因此 vendor 内 `mobile_perf/README.md` 的 6 条相对文档链接全部是死链——这是既定的取舍，理由见 §5.1。
 
 ## 2. `VENDOR.lock.json` 与 `vendor_sync.py`
 
@@ -174,9 +176,10 @@ class PlatformGate(mobile_perf.gate.DeviceGate):
 - 2026-11-14 `c8a7438` 把 vendor 快照按原始字节（CRLF）重新入库，锁内 `sha256` 随之变为 `6764298f…`。该提交对 README 只改换行符，内容未变。
 - **不把 README 回退到 `9b7159a` 的理由**（三条，任一都足够）：
   1. **回退不可执行**：`sync` 从源**工作区**整包复制，而上游工作区当前已推进到 `a01ca04` 等价内容（26 个文件有差异）。要只拿到 `9b7159a` 的 README，只能写源仓库（违反"源仓库永不写入"硬规则）或构造合成源（会让锁里的 `git_head` 变成非真实值，溯源反而更差）。
-  2. **死链论证不成立**：vendor 只收 `README.md` 与 `pyproject.toml`，不收 `docs/`、`GLOSSARY.md`、`docs/adr/`。`9b7159a` 版 README 本身已有 5 条此类死链，`a9efec3` 版是 6 条——回退只是从 6 条减到 5 条，不解决死链问题。
+  2. **死链论证不成立**：`mobile_perf` 只收 `README.md` 与 `pyproject.toml`，不收 `docs/`（含 `docs/adr/`）与 `GLOSSARY.md`。`9b7159a` 版 README 本身已有 5 条此类死链，`a9efec3` 版是 6 条——回退只是从 6 条减到 5 条，不解决死链问题。
   3. **内容对使用者有效且与代码相符**：`a9efec3` 新增的两处内容（`report` 增加 `network.har` 摘要、抓包验收步骤）对应的能力在快照代码里**都已存在**——`--capture-har*` 等 CLI 开关在 `9b7159a` 的 `cli.py` 里即有，`report.py` 的 `_har_rows_html()` 与 `network/app.har` 链接也在 `9b7159a` 就存在。回退会删掉对快照已有能力的正确描述。
-- **不把 `docs/` 加入 include 的理由**：`docs/` 共 12 个文件（约 79 KB），其中 3 个中文文件名（`嵌入指南.md`、`设计方案-App性能测试组件.md`、`设计方案-M6-GPU与弱网.md`）。加入后会额外带入设计文档与 ADR 全文，与 vendor 只收"运行必需的代码 + 回归基线 + 契约说明"的既定边界不符（§1），且中文路径在不同平台/CI 上的编码处理已有先例风险。仅为消解 README 的 6 条相对链接而扩大 include 面不划算。README 里的死链按"上游文档，需在上游仓库查看"理解即可。
+- **不把 `docs/` 加入 include 的理由**：按 `sync` 的实际口径（源**工作区**，不是 git 索引）统计，`docs/` 有 **13 个文件 / 104.3 KB**，其中 **4 个中文文件名**：`嵌入指南.md`、`设计方案-App性能测试组件.md`、`设计方案-M6-GPU与弱网.md`、`项目优化任务书-2026-11-15.md`（最后一个在上游是**未跟踪**状态，但 `sync` 照样会抓）。若按 git 已跟踪口径则是 12 个文件 / 81.9 KB / 3 个中文名——两个口径的差值正是这类"工作区里存在但未提交"的文件，也是 §5.1 记录的偏离来源之一。
+  加入后会额外带入设计文档与 ADR 全文，与 vendor 只收"运行必需的代码 + 回归基线 + 契约说明"的既定边界不符（§1），且中文路径在不同平台/CI 上的编码处理已有先例风险。仅为消解 README 的 6 条相对链接而扩大 include 面不划算。README 里的死链按"上游文档，需在上游仓库查看"理解即可。
 
 > 维护约定：新增或消除上述任一条偏离时，同步更新本表并在提交信息里写明文件与原因。`check` 不会替我们发现这类偏离——它只保证"锁与磁盘一致"。
 
