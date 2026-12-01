@@ -7,6 +7,8 @@
 正式安装默认获得**干净的可使用环境**：不灌演示项目、伪设备或假运行结果。首次打开页面
 按真实数据引导建立工作空间名称、项目、Android 应用并同步设备；显式演示安装另见最后一节。
 
+项目附带一个 AI Testing Agent，可以把一句项目创建或重复编码需求转成 Playwright 场景，在真实 TestDock 网页执行，并保存报告、截图、逐步日志和 Trace。[运行说明与验收示例](docs/ai-testing-agent.md)
+
 ## 前置条件
 
 - Windows 10/11（脚本均按 PowerShell 编写）

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "description": "TestDock route and API contract extractors. UI routes are read from the canonical ROUTES declaration; HTTP operations are checked against the generated OpenAPI contract; WebSocket paths are checked against the actual router decorator.",
+  "contracts": [
+    {
+      "kind": "ui-route",
+      "source": "web/src/routes.tsx",
+      "pattern": "path\\s*:\\s*['\"](?P<value>[^'\"]+)['\"]"
+    },
+    {
+      "kind": "http-openapi",
+      "source": "docs/contracts/openapi.json"
+    },
+    {
+      "kind": "websocket",
+      "source": "server/app/routers/ws.py",
+      "pattern": "@router\\.websocket\\(\\s*['\"](?P<value>[^'\"]+)['\"]"
+    }
+  ]
+}

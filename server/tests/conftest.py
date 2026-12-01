@@ -292,3 +292,13 @@ def pg_instance():
 def migrated_dsn(pg_instance):
     """迁移已在 pytest_configure 完成（收集开始前必须就绪，见模块 docstring）。"""
     return pg_instance
+
+
+@pytest.fixture
+def private_pg_instance():
+    """Browser acceptance creates real projects and requires a disposable instance."""
+    if _STATE["unavailable_reason"]:
+        pytest.fail(str(_STATE["unavailable_reason"]))
+    if not _STATE["owned"]:
+        pytest.fail("请清除 TESTDOCK_TEST_DATABASE_URL，浏览器验收只使用本次进程创建的临时库。")
+    return str(_STATE["dsn"])
