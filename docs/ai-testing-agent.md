@@ -52,6 +52,10 @@ python -m playwright show-trace <运行目录>/scenario-001/trace.zip
 
 ## 现状检查与选型
 
+2026-12-01，Windows 11 x64、Python 3.12.10、Chromium 156 在版本 `f930370` 上完成了两条路径。公开 API 回读和 Trace 对应上了三次浏览器提交：成功路径返回 201，冲突路径先返回 201，再返回 409 且指向同一个项目 ID。冲突截图下方仍能看到前一次创建的短暂成功提示，上方错误条、第二次 POST 和回读结果记录了本次拒绝。临时库已由夹具回收。[验收报告、截图、日志与 Trace](acceptance/ai-testing-20261201/report.md)
+
+另以受控输入检查归因：为应成功的创建提供相反的 HTTP 结果，得到 FAILED；提供未知动作，得到脚本错误和 INCONCLUSIVE；提供错误的服务提交或缺失的 Playwright 依赖，得到环境阻断。输入「创建项目，然后归档」得到范围缺口，实际执行零个场景。
+
 2026-12-01 的基线为 `master@e09a9a9`。工作区已有 19 张尚未纳入 Git 的功能卡，结构检查通过。Verification Skill 定义了独立验收依据、证据要求和结论分类。FM-002 已有可执行的产品规格。历史 Windows 验收使用 Edge/CDP，11 月 30 日的项目创建记录覆盖 API 和页面渲染。Web 包没有声明 Playwright，本机已有可运行的 Python Playwright。
 
 这次补齐了从自然语言需求、功能卡和规格到可执行计划的入口，以及浏览器提交、独立回读和报告之间的关联。Android 调度和设备运行仍沿用原架构。本次验收范围是 TestDock 自身的 Web 项目管理流程。

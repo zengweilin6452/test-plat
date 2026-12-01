@@ -10,14 +10,14 @@ source_refs:
   - product-doc|docs/adr/0001-stable-project-application-identity.md|Product/design documentation; confirm authority and applicable acceptance criteria.
   - implementation|web/src/pages/AppsPage.tsx|Implementation evidence only; not an independent statement of intended behavior.
   - implementation|web/src/store/effectiveContext.tsx|Implementation evidence only; not an independent statement of intended behavior.
-last_run_commit: ""
-last_run_at: ""
-last_run_report: ""
-last_oracle_ref: ""
-last_harness_probe: ""
+last_run_commit: "f9303703c5d255919c9b62fd4e6e87d1aae33a5e"
+last_run_at: "2026-12-01T13:34:55Z"
+last_run_report: "docs/acceptance/ai-testing-20261201/report.md"
+last_oracle_ref: ".scratch/product-formalization/spec.md"
+last_harness_probe: "docs/acceptance/ai-testing-20261201/preflight.json"
 last_blocker: ""
-last_verdict_reason: "P0 Oracle 已映射到独立产品规格；本次未执行产品运行时验证。"
-last_verdict: NOT_RUN
+last_verdict_reason: "创建项目、刷新后保留与拒绝重复编码已经浏览器实测。整卡还含改名、应用、归档、恢复和跨范围行为，覆盖不完整。"
+last_verdict: INCONCLUSIVE
 entry_refs:
   - ui-route|/apps|web/src/routes.tsx
   - http-api|POST /api/v1/projects|docs/contracts/openapi.json
@@ -32,6 +32,8 @@ entry_refs:
 # FM-002 — 管理项目与应用并保持上下文和归档边界
 
 ## Sub-features
+
+2026-12-01，项目创建及刷新保留、重复编码被拒且不覆盖原对象两个场景均为 VERIFIED。[浏览器报告、截图、日志与 Trace](../../acceptance/ai-testing-20261201/report.md)
 
 - 创建项目与 Android 应用，修改显示名称。
 - 保证项目编码、应用所属项目/目标端/标识创建后固定。

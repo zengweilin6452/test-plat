@@ -1,0 +1,382 @@
+{
+  "entries": [
+    {
+      "time": "2026-12-01T13:34:54.169808+00:00",
+      "step": 1,
+      "message": "执行操作：navigate_to_projects"
+    },
+    {
+      "time": "2026-12-01T13:34:54.169808+00:00",
+      "step": 1,
+      "message": "Action: navigate_to_projects"
+    },
+    {
+      "time": "2026-12-01T13:34:54.181141+00:00",
+      "step": 1,
+      "message": "Independent GET /api/v1/projects?include_archived=true: expected 200, observed 200"
+    },
+    {
+      "time": "2026-12-01T13:34:54.355220+00:00",
+      "step": 1,
+      "message": "Real initial route resolved to /onboarding"
+    },
+    {
+      "time": "2026-12-01T13:34:54.518873+00:00",
+      "step": 1,
+      "message": "Clicked sidebar 测试资产; observed 项目与应用 heading"
+    },
+    {
+      "time": "2026-12-01T13:34:54.518873+00:00",
+      "step": 1,
+      "message": "操作完成"
+    },
+    {
+      "time": "2026-12-01T13:34:54.518873+00:00",
+      "step": 2,
+      "message": "执行操作：open_project_form"
+    },
+    {
+      "time": "2026-12-01T13:34:54.518873+00:00",
+      "step": 2,
+      "message": "Action: open_project_form"
+    },
+    {
+      "time": "2026-12-01T13:34:54.588162+00:00",
+      "step": 2,
+      "message": "New Project form expanded; code and name inputs visible"
+    },
+    {
+      "time": "2026-12-01T13:34:54.588162+00:00",
+      "step": 2,
+      "message": "操作完成"
+    },
+    {
+      "time": "2026-12-01T13:34:54.588162+00:00",
+      "step": 3,
+      "message": "执行操作：fill_unique_project"
+    },
+    {
+      "time": "2026-12-01T13:34:54.588162+00:00",
+      "step": 3,
+      "message": "Action: fill_unique_project"
+    },
+    {
+      "time": "2026-12-01T13:34:54.598162+00:00",
+      "step": 3,
+      "message": "Independent GET /api/v1/projects?include_archived=true: expected 200, observed 200"
+    },
+    {
+      "time": "2026-12-01T13:34:54.642269+00:00",
+      "step": 3,
+      "message": "Filled valid unique project code='ai-project-324bd11395bf4df7', name='AI 项目 324bd11395bf4df7'; public API confirms absent"
+    },
+    {
+      "time": "2026-12-01T13:34:54.642269+00:00",
+      "step": 3,
+      "message": "操作完成"
+    },
+    {
+      "time": "2026-12-01T13:34:54.642269+00:00",
+      "step": 4,
+      "message": "执行操作：submit_project"
+    },
+    {
+      "time": "2026-12-01T13:34:54.642269+00:00",
+      "step": 4,
+      "message": "Action: submit_project"
+    },
+    {
+      "time": "2026-12-01T13:34:54.695077+00:00",
+      "step": 4,
+      "message": "Clicked 创建项目; expected submitted fields={\"code\": \"ai-project-324bd11395bf4df7\", \"name\": \"AI 项目 324bd11395bf4df7\"}; observed fields={\"code\": \"ai-project-324bd11395bf4df7\", \"name\": \"AI 项目 324bd11395bf4df7\"}; HTTP 201"
+    },
+    {
+      "time": "2026-12-01T13:34:54.704242+00:00",
+      "step": 4,
+      "message": "操作完成"
+    },
+    {
+      "time": "2026-12-01T13:34:54.704242+00:00",
+      "step": 5,
+      "message": "执行操作：observe_created_project"
+    },
+    {
+      "time": "2026-12-01T13:34:54.704242+00:00",
+      "step": 5,
+      "message": "Action: observe_created_project"
+    },
+    {
+      "time": "2026-12-01T13:34:54.704242+00:00",
+      "step": 5,
+      "message": "POST outcome: expected 201, observed 201; response code='ai-project-324bd11395bf4df7'"
+    },
+    {
+      "time": "2026-12-01T13:34:54.713708+00:00",
+      "step": 5,
+      "message": "Independent GET /api/v1/projects?include_archived=true: expected 200, observed 200"
+    },
+    {
+      "time": "2026-12-01T13:34:54.714755+00:00",
+      "step": 5,
+      "message": "Created public record snapshot: {\"id\": \"6946a9cc-9d2d-42dd-8531-929df97a45fd\", \"code\": \"ai-project-324bd11395bf4df7\", \"name\": \"AI 项目 324bd11395bf4df7\", \"archived_at\": null}"
+    },
+    {
+      "time": "2026-12-01T13:34:54.739687+00:00",
+      "step": 5,
+      "message": "UI project row confirmed; actual text=\"AI 项目 324bd11395bf4df7\\tai-project-324bd11395bf4df7\\t\\n使用中\\t\\n设为当前\\n改名\\n归档预览\""
+    },
+    {
+      "time": "2026-12-01T13:34:54.739687+00:00",
+      "step": 5,
+      "message": "创建返回 HTTP 201。页面显示「AI 项目 324bd11395bf4df7」，公开查询找到一条同编码记录，ID 为 6946a9cc-9d2d-42dd-8531-929df97a45fd。"
+    },
+    {
+      "time": "2026-12-01T13:34:54.739687+00:00",
+      "step": 5,
+      "message": "操作完成"
+    },
+    {
+      "time": "2026-12-01T13:34:54.739687+00:00",
+      "step": 6,
+      "message": "执行操作：fill_duplicate_project"
+    },
+    {
+      "time": "2026-12-01T13:34:54.739687+00:00",
+      "step": 6,
+      "message": "Action: fill_duplicate_project"
+    },
+    {
+      "time": "2026-12-01T13:34:54.779683+00:00",
+      "step": 6,
+      "message": "Filled duplicate existing code='ai-project-324bd11395bf4df7' with different name='重复名称 fdecb985dbe2'"
+    },
+    {
+      "time": "2026-12-01T13:34:54.779683+00:00",
+      "step": 6,
+      "message": "操作完成"
+    },
+    {
+      "time": "2026-12-01T13:34:54.780683+00:00",
+      "step": 7,
+      "message": "执行操作：submit_project"
+    },
+    {
+      "time": "2026-12-01T13:34:54.780683+00:00",
+      "step": 7,
+      "message": "Action: submit_project"
+    },
+    {
+      "time": "2026-12-01T13:34:54.821347+00:00",
+      "step": 7,
+      "message": "Clicked 创建项目; expected submitted fields={\"code\": \"ai-project-324bd11395bf4df7\", \"name\": \"重复名称 fdecb985dbe2\"}; observed fields={\"code\": \"ai-project-324bd11395bf4df7\", \"name\": \"重复名称 fdecb985dbe2\"}; HTTP 409"
+    },
+    {
+      "time": "2026-12-01T13:34:54.824033+00:00",
+      "step": 7,
+      "message": "操作完成"
+    },
+    {
+      "time": "2026-12-01T13:34:54.824033+00:00",
+      "step": 8,
+      "message": "执行操作：observe_duplicate_rejected"
+    },
+    {
+      "time": "2026-12-01T13:34:54.824033+00:00",
+      "step": 8,
+      "message": "Action: observe_duplicate_rejected"
+    },
+    {
+      "time": "2026-12-01T13:34:54.824033+00:00",
+      "step": 8,
+      "message": "POST outcome: expected 409, observed 409; response code='identity_conflict'"
+    },
+    {
+      "time": "2026-12-01T13:34:54.838965+00:00",
+      "step": 8,
+      "message": "Actual visible project operation notice: \"操作未完成\\n项目编码 'ai-project-324bd11395bf4df7' 已被「AI 项目 324bd11395bf4df7」占用（归档记录同样占用编码）；请查看原对象或改用其他编码\""
+    },
+    {
+      "time": "2026-12-01T13:34:54.838965+00:00",
+      "step": 8,
+      "message": "Duplicate rejected: HTTP 409 identity_conflict existing_id=6946a9cc-9d2d-42dd-8531-929df97a45fd; visible feedback includes the code and conflict explanation"
+    },
+    {
+      "time": "2026-12-01T13:34:54.838965+00:00",
+      "step": 8,
+      "message": "重复提交返回 HTTP 409，冲突指向原 ID 6946a9cc-9d2d-42dd-8531-929df97a45fd。页面提示「操作未完成 项目编码 'ai-project-324bd11395bf4df7' 已被「AI 项目 324bd11395bf4df7」占用（归档记录同样占用编码）；请查看原对象或改用其他编码」。"
+    },
+    {
+      "time": "2026-12-01T13:34:54.838965+00:00",
+      "step": 8,
+      "message": "操作完成"
+    },
+    {
+      "time": "2026-12-01T13:34:54.838965+00:00",
+      "step": 9,
+      "message": "执行操作：observe_original_project_preserved"
+    },
+    {
+      "time": "2026-12-01T13:34:54.838965+00:00",
+      "step": 9,
+      "message": "Action: observe_original_project_preserved"
+    },
+    {
+      "time": "2026-12-01T13:34:54.847232+00:00",
+      "step": 9,
+      "message": "Independent GET /api/v1/projects?include_archived=true: expected 200, observed 200"
+    },
+    {
+      "time": "2026-12-01T13:34:54.848297+00:00",
+      "step": 9,
+      "message": "Expected preserved public project={\"id\": \"6946a9cc-9d2d-42dd-8531-929df97a45fd\", \"code\": \"ai-project-324bd11395bf4df7\", \"name\": \"AI 项目 324bd11395bf4df7\", \"archived_at\": null}; observed=[{\"id\": \"6946a9cc-9d2d-42dd-8531-929df97a45fd\", \"code\": \"ai-project-324bd11395bf4df7\", \"name\": \"AI 项目 324bd11395bf4df7\", \"archived_at\": null}]"
+    },
+    {
+      "time": "2026-12-01T13:34:54.874439+00:00",
+      "step": 9,
+      "message": "UI project row confirmed; actual text=\"AI 项目 324bd11395bf4df7\\tai-project-324bd11395bf4df7\\t\\n使用中\\t\\n设为当前\\n改名\\n归档预览\""
+    },
+    {
+      "time": "2026-12-01T13:34:54.878691+00:00",
+      "step": 9,
+      "message": "页面和公开查询均确认编码 ai-project-324bd11395bf4df7 仍只对应原项目，ID、名称和归档状态均与提交前的快照一致。"
+    },
+    {
+      "time": "2026-12-01T13:34:54.878691+00:00",
+      "step": 9,
+      "message": "操作完成"
+    },
+    {
+      "time": "2026-12-01T13:34:55.017924+00:00",
+      "step": 9,
+      "message": "场景结论：passed，全部步骤和验收断言完成"
+    }
+  ],
+  "http_responses": [
+    {
+      "time": "2026-12-01T13:34:54.196257+00:00",
+      "step": 1,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.338855+00:00",
+      "step": 1,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/capabilities",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.338855+00:00",
+      "step": 1,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=true",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.341896+00:00",
+      "step": 1,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=true",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.342897+00:00",
+      "step": 1,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/workspace",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.346903+00:00",
+      "step": 1,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/onboarding/status",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.405814+00:00",
+      "step": 1,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=true",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.405814+00:00",
+      "step": 1,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=true",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.488919+00:00",
+      "step": 1,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=false",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.488919+00:00",
+      "step": 1,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=false",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.488919+00:00",
+      "step": 1,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=true",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.489919+00:00",
+      "step": 1,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=true",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.694005+00:00",
+      "step": 4,
+      "method": "POST",
+      "url": "http://127.0.0.1:13045/api/v1/projects",
+      "status": 201
+    },
+    {
+      "time": "2026-12-01T13:34:54.705308+00:00",
+      "step": 5,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=false",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.708315+00:00",
+      "step": 5,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=false",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.712092+00:00",
+      "step": 5,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=true",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.712630+00:00",
+      "step": 5,
+      "method": "GET",
+      "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=true",
+      "status": 200
+    },
+    {
+      "time": "2026-12-01T13:34:54.820277+00:00",
+      "step": 7,
+      "method": "POST",
+      "url": "http://127.0.0.1:13045/api/v1/projects",
+      "status": 409
+    }
+  ]
+}

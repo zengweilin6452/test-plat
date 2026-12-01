@@ -1,0 +1,9 @@
+{
+  "url": "http://127.0.0.1:13045/api/v1/health",
+  "time": "2026-12-01T13:34:53.053177+00:00",
+  "http_status": 200,
+  "status": "ok",
+  "db": "ok",
+  "commit": "f9303703c5d255919c9b62fd4e6e87d1aae33a5e",
+  "verified": true
+}

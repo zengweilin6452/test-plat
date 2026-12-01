@@ -1,0 +1,105 @@
+{
+  "requirement": "在 TestDock 的项目与应用页面分别验证两条路径。一是使用新编码创建项目，刷新后仍可看到原项目。二是用已有编码和不同名称再次创建，页面应提示冲突，已有项目的身份和名称保持不变。",
+  "feature_id": "FM-002",
+  "scope": "在 TestDock 的项目与应用页面独立验证新项目创建及刷新后的保留情况，以及重复编码被拒绝后原项目的保留情况。每个场景从独立的初始状态开始，使用各自生成的有效编码和名称。",
+  "oracle": ".scratch/product-formalization/spec.md §5.1 / AC-03",
+  "scenarios": [
+    {
+      "id": "SC-001",
+      "title": "使用新编码创建项目并在刷新后核对原项目",
+      "expected": "创建返回 HTTP 201，并返回稳定的项目 ID、编码和名称。页面显示匹配的项目行，公开查询恰有一条匹配记录。刷新后原项目行仍可见，包含已归档项目的公开查询中该编码仍只有一条记录，原项目的 ID、编码、名称和归档状态与创建时一致。",
+      "steps": [
+        {
+          "action": "navigate_to_projects"
+        },
+        {
+          "action": "open_project_form"
+        },
+        {
+          "action": "fill_unique_project"
+        },
+        {
+          "action": "submit_project"
+        },
+        {
+          "action": "observe_created_project"
+        },
+        {
+          "action": "reload_projects"
+        },
+        {
+          "action": "observe_original_project_preserved"
+        }
+      ]
+    },
+    {
+      "id": "SC-002",
+      "title": "拒绝相同编码和不同名称的创建请求并保留原项目",
+      "expected": "原项目创建返回 HTTP 201，响应包含稳定的项目 ID、编码和名称，页面显示匹配的项目行，公开查询恰有一条匹配记录。使用同一编码和不同名称再次提交时，返回 HTTP 409 identity_conflict 并指向原项目 ID，页面显示易懂的冲突提示。随后公开查询确认该编码仍只有一条记录，原项目的 ID、编码、名称和归档状态保持不变，页面仍显示原项目且未出现本次提交的新名称。",
+      "steps": [
+        {
+          "action": "navigate_to_projects"
+        },
+        {
+          "action": "open_project_form"
+        },
+        {
+          "action": "fill_unique_project"
+        },
+        {
+          "action": "submit_project"
+        },
+        {
+          "action": "observe_created_project"
+        },
+        {
+          "action": "fill_duplicate_project"
+        },
+        {
+          "action": "submit_project"
+        },
+        {
+          "action": "observe_duplicate_rejected"
+        },
+        {
+          "action": "observe_original_project_preserved"
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "request": "使用新编码创建项目",
+      "check": "create",
+      "supported": true,
+      "scenario_ids": [
+        "SC-001",
+        "SC-002"
+      ]
+    },
+    {
+      "request": "刷新后仍可看到原项目",
+      "check": "preserved_after_reload",
+      "supported": true,
+      "scenario_ids": [
+        "SC-001"
+      ]
+    },
+    {
+      "request": "用已有编码和不同名称再次创建，页面应提示冲突",
+      "check": "reject_duplicate",
+      "supported": true,
+      "scenario_ids": [
+        "SC-002"
+      ]
+    },
+    {
+      "request": "已有项目的身份和名称保持不变",
+      "check": "preserve_original",
+      "supported": true,
+      "scenario_ids": [
+        "SC-002"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,488 @@
+{
+  "schema_version": 1,
+  "requirement": "在 TestDock 的项目与应用页面分别验证两条路径。一是使用新编码创建项目，刷新后仍可看到原项目。二是用已有编码和不同名称再次创建，页面应提示冲突，已有项目的身份和名称保持不变。",
+  "feature_id": "FM-002",
+  "scope": "在 TestDock 的项目与应用页面独立验证新项目创建及刷新后的保留情况，以及重复编码被拒绝后原项目的保留情况。每个场景从独立的初始状态开始，使用各自生成的有效编码和名称。",
+  "oracle": ".scratch/product-formalization/spec.md §5.1 / AC-03",
+  "revision": "f9303703c5d255919c9b62fd4e6e87d1aae33a5e",
+  "base_url": "http://127.0.0.1:13045",
+  "started_at": "2026-12-01T13:34:52.448078+00:00",
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "browser_channel": "chromium",
+    "headless": true,
+    "browser": "Chromium 156.0.8078.4"
+  },
+  "status": "passed",
+  "reason": "通过 2 个",
+  "scenarios": [
+    {
+      "id": "SC-001",
+      "title": "使用新编码创建项目并在刷新后核对原项目",
+      "expected": "创建返回 HTTP 201，并返回稳定的项目 ID、编码和名称。页面显示匹配的项目行，公开查询恰有一条匹配记录。刷新后原项目行仍可见，包含已归档项目的公开查询中该编码仍只有一条记录，原项目的 ID、编码、名称和归档状态与创建时一致。",
+      "started_at": "2026-12-01T13:34:53.108846+00:00",
+      "status": "passed",
+      "reason": "全部步骤和验收断言完成",
+      "completed_steps": 7,
+      "assertions_observed": 2,
+      "steps": [
+        {
+          "index": 1,
+          "action": "navigate_to_projects",
+          "started_at": "2026-12-01T13:34:53.252035+00:00",
+          "status": "completed",
+          "finished_at": "2026-12-01T13:34:53.628654+00:00"
+        },
+        {
+          "index": 2,
+          "action": "open_project_form",
+          "started_at": "2026-12-01T13:34:53.628654+00:00",
+          "status": "completed",
+          "finished_at": "2026-12-01T13:34:53.670047+00:00"
+        },
+        {
+          "index": 3,
+          "action": "fill_unique_project",
+          "started_at": "2026-12-01T13:34:53.670047+00:00",
+          "status": "completed",
+          "finished_at": "2026-12-01T13:34:53.705412+00:00"
+        },
+        {
+          "index": 4,
+          "action": "submit_project",
+          "started_at": "2026-12-01T13:34:53.705412+00:00",
+          "status": "completed",
+          "finished_at": "2026-12-01T13:34:53.766444+00:00"
+        },
+        {
+          "index": 5,
+          "action": "observe_created_project",
+          "started_at": "2026-12-01T13:34:53.766444+00:00",
+          "status": "completed",
+          "observed": "创建返回 HTTP 201。页面显示「AI 项目 f8d667605e4749fe」，公开查询找到一条同编码记录，ID 为 cb742217-dfae-412b-9cb9-e898035ec54e。",
+          "finished_at": "2026-12-01T13:34:53.813086+00:00"
+        },
+        {
+          "index": 6,
+          "action": "reload_projects",
+          "started_at": "2026-12-01T13:34:53.813086+00:00",
+          "status": "completed",
+          "observed": "已刷新项目与应用页面并重新读取项目清单。",
+          "finished_at": "2026-12-01T13:34:53.874560+00:00"
+        },
+        {
+          "index": 7,
+          "action": "observe_original_project_preserved",
+          "started_at": "2026-12-01T13:34:53.874560+00:00",
+          "status": "completed",
+          "observed": "页面和公开查询均确认编码 ai-project-f8d667605e4749fe 仍只对应原项目，ID、名称和归档状态均与提交前的快照一致。",
+          "finished_at": "2026-12-01T13:34:53.903602+00:00"
+        }
+      ],
+      "evidence": {
+        "screenshot": "scenario-001/screenshot.png",
+        "trace": "scenario-001/trace.zip",
+        "log": "scenario-001/log.json"
+      },
+      "evidence_errors": [],
+      "http_responses": [
+        {
+          "time": "2026-12-01T13:34:53.286015+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.445343+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/capabilities",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.446391+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.450437+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/onboarding/status",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.508138+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.545274+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/workspace",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.607322+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=false",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.607827+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.607827+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=false",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.608834+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.609834+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.618512+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.758935+00:00",
+          "step": 4,
+          "method": "POST",
+          "url": "http://127.0.0.1:13045/api/v1/projects",
+          "status": 201
+        },
+        {
+          "time": "2026-12-01T13:34:53.772446+00:00",
+          "step": 5,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=false",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.774446+00:00",
+          "step": 5,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=false",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.778097+00:00",
+          "step": 5,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.779095+00:00",
+          "step": 5,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.823086+00:00",
+          "step": 6,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.857188+00:00",
+          "step": 6,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=false",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.859521+00:00",
+          "step": 6,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/capabilities",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.865554+00:00",
+          "step": 6,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=false",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.865554+00:00",
+          "step": 6,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.866555+00:00",
+          "step": 6,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:53.866555+00:00",
+          "step": 6,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/workspace",
+          "status": 200
+        }
+      ],
+      "finished_at": "2026-12-01T13:34:54.025165+00:00",
+      "verdict": "VERIFIED"
+    },
+    {
+      "id": "SC-002",
+      "title": "拒绝相同编码和不同名称的创建请求并保留原项目",
+      "expected": "原项目创建返回 HTTP 201，响应包含稳定的项目 ID、编码和名称，页面显示匹配的项目行，公开查询恰有一条匹配记录。使用同一编码和不同名称再次提交时，返回 HTTP 409 identity_conflict 并指向原项目 ID，页面显示易懂的冲突提示。随后公开查询确认该编码仍只有一条记录，原项目的 ID、编码、名称和归档状态保持不变，页面仍显示原项目且未出现本次提交的新名称。",
+      "started_at": "2026-12-01T13:34:54.027790+00:00",
+      "status": "passed",
+      "reason": "全部步骤和验收断言完成",
+      "completed_steps": 9,
+      "assertions_observed": 3,
+      "steps": [
+        {
+          "index": 1,
+          "action": "navigate_to_projects",
+          "started_at": "2026-12-01T13:34:54.169808+00:00",
+          "status": "completed",
+          "finished_at": "2026-12-01T13:34:54.518873+00:00"
+        },
+        {
+          "index": 2,
+          "action": "open_project_form",
+          "started_at": "2026-12-01T13:34:54.518873+00:00",
+          "status": "completed",
+          "finished_at": "2026-12-01T13:34:54.588162+00:00"
+        },
+        {
+          "index": 3,
+          "action": "fill_unique_project",
+          "started_at": "2026-12-01T13:34:54.588162+00:00",
+          "status": "completed",
+          "finished_at": "2026-12-01T13:34:54.642269+00:00"
+        },
+        {
+          "index": 4,
+          "action": "submit_project",
+          "started_at": "2026-12-01T13:34:54.642269+00:00",
+          "status": "completed",
+          "finished_at": "2026-12-01T13:34:54.704242+00:00"
+        },
+        {
+          "index": 5,
+          "action": "observe_created_project",
+          "started_at": "2026-12-01T13:34:54.704242+00:00",
+          "status": "completed",
+          "observed": "创建返回 HTTP 201。页面显示「AI 项目 324bd11395bf4df7」，公开查询找到一条同编码记录，ID 为 6946a9cc-9d2d-42dd-8531-929df97a45fd。",
+          "finished_at": "2026-12-01T13:34:54.739687+00:00"
+        },
+        {
+          "index": 6,
+          "action": "fill_duplicate_project",
+          "started_at": "2026-12-01T13:34:54.739687+00:00",
+          "status": "completed",
+          "finished_at": "2026-12-01T13:34:54.779683+00:00"
+        },
+        {
+          "index": 7,
+          "action": "submit_project",
+          "started_at": "2026-12-01T13:34:54.779683+00:00",
+          "status": "completed",
+          "finished_at": "2026-12-01T13:34:54.824033+00:00"
+        },
+        {
+          "index": 8,
+          "action": "observe_duplicate_rejected",
+          "started_at": "2026-12-01T13:34:54.824033+00:00",
+          "status": "completed",
+          "observed": "重复提交返回 HTTP 409，冲突指向原 ID 6946a9cc-9d2d-42dd-8531-929df97a45fd。页面提示「操作未完成 项目编码 'ai-project-324bd11395bf4df7' 已被「AI 项目 324bd11395bf4df7」占用（归档记录同样占用编码）；请查看原对象或改用其他编码」。",
+          "finished_at": "2026-12-01T13:34:54.838965+00:00"
+        },
+        {
+          "index": 9,
+          "action": "observe_original_project_preserved",
+          "started_at": "2026-12-01T13:34:54.838965+00:00",
+          "status": "completed",
+          "observed": "页面和公开查询均确认编码 ai-project-324bd11395bf4df7 仍只对应原项目，ID、名称和归档状态均与提交前的快照一致。",
+          "finished_at": "2026-12-01T13:34:54.878691+00:00"
+        }
+      ],
+      "evidence": {
+        "screenshot": "scenario-002/screenshot.png",
+        "trace": "scenario-002/trace.zip",
+        "log": "scenario-002/log.json"
+      },
+      "evidence_errors": [],
+      "http_responses": [
+        {
+          "time": "2026-12-01T13:34:54.196257+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.338855+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/capabilities",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.338855+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.341896+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.342897+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/workspace",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.346903+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/onboarding/status",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.405814+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.405814+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.488919+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=false",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.488919+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=false",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.488919+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.489919+00:00",
+          "step": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.694005+00:00",
+          "step": 4,
+          "method": "POST",
+          "url": "http://127.0.0.1:13045/api/v1/projects",
+          "status": 201
+        },
+        {
+          "time": "2026-12-01T13:34:54.705308+00:00",
+          "step": 5,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=false",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.708315+00:00",
+          "step": 5,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=false",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.712092+00:00",
+          "step": 5,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/projects?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.712630+00:00",
+          "step": 5,
+          "method": "GET",
+          "url": "http://127.0.0.1:13045/api/v1/applications?include_archived=true",
+          "status": 200
+        },
+        {
+          "time": "2026-12-01T13:34:54.820277+00:00",
+          "step": 7,
+          "method": "POST",
+          "url": "http://127.0.0.1:13045/api/v1/projects",
+          "status": 409
+        }
+      ],
+      "finished_at": "2026-12-01T13:34:55.017924+00:00",
+      "verdict": "VERIFIED"
+    }
+  ],
+  "preflight": {
+    "url": "http://127.0.0.1:13045/api/v1/health",
+    "time": "2026-12-01T13:34:53.053177+00:00",
+    "http_status": 200,
+    "status": "ok",
+    "db": "ok",
+    "commit": "f9303703c5d255919c9b62fd4e6e87d1aae33a5e",
+    "verified": true
+  },
+  "finished_at": "2026-12-01T13:34:55.269773+00:00",
+  "verdict": "VERIFIED"
+}

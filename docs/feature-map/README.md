@@ -1,7 +1,7 @@
 ---
 title: TestDock Project Feature Map
-updated: 2026-11-30
-product_revision: e09a9a9
+updated: 2026-12-01
+product_revision: f930370
 ---
 
 # TestDock 项目功能地图
@@ -20,13 +20,18 @@ product_revision: e09a9a9
 
 | Agent | Capability | Stage | Tool / Skill | Version | Probe evidence | Restrictions | Checked at |
 |---|---|---|---|---|---|---|---|
+| Codex | Web/浏览器、API、Trace | PROBED | Python Playwright，`python -m scripts.ai_testing` | Playwright 1.64.1，Chromium 156.0.8078.4 | [FM-002 浏览器实测，含请求与快照](../acceptance/ai-testing-20261201/report.md) | Windows 11 x64，本机独立数据库，项目创建和重复编码 | 2026-12-01 |
 | ChatGPT coordinating Agent | CLI/PowerShell | PROBED | VSMCP terminal + PowerShell/Python | Python 3.12 observed | Read-only repository inspection; feature-map validator/auditor invoked; see p0-oracle-mapping-20261130.md | No product runtime or destructive operation | 2026-11-30 |
 | ChatGPT coordinating Agent | API/HTTP | UNKNOWN | PowerShell HTTP client | N/A | 127.0.0.1:8000 not listening; read-only requests could not connect | No service started | 2026-11-30 |
 | ChatGPT coordinating Agent | Web/browser | UNKNOWN | No active browser harness in this session | N/A | 127.0.0.1:5173 not listening; Playwright package absent from web/node_modules | No UI journey executed | 2026-11-30 |
 | ChatGPT coordinating Agent | Android/device | UNKNOWN | ADB CLI | Installed on PATH | adb devices -l returned no devices; local daemon started | No device action performed | 2026-11-30 |
 | ChatGPT coordinating Agent | Database | UNKNOWN | PostgreSQL local port | N/A | 127.0.0.1:55432 not listening | No database connection or write | 2026-11-30 |
 
-## 本次建图与 P0 Oracle 对齐口径
+## 2026-12-01 浏览器验收
+
+FM-002 的两个场景通过。创建后刷新仍显示同一项目；重复编码提交返回 409、显示冲突提示且原记录保持不变。该卡还包括改名、应用、归档和恢复，这些动作未在此次执行。其他 18 张卡沿用此前记录。[实际报告与证据](../acceptance/ai-testing-20261201/report.md) · [运行说明](../ai-testing-agent.md)
+
+## 2026-11-30 建图与 P0 Oracle 对齐口径
 
 本轮先完成 CREATE 迁移后的 P0 Oracle reconciliation，不代表 VERIFY 完成。FM-001～FM-012 已将 Action Matrix 的通用占位替换为具体前置条件、权限、副作用、可观察结果和产品规格引用；详细映射见 [P0 Oracle 对齐记录](p0-oracle-mapping-20261130.md)。
 
@@ -96,7 +101,7 @@ PowerShell 7 是项目历史实测的启停入口；PowerShell 5.1 曾因 UTF-8 
 | ID | 用户能力 | 优先级 | 生命周期 | 表面 | 本次判定 | 详情 |
 |---|---|---|---|---|---|---|
 | FM-001 | 完成首次使用配置与工作空间设置 | P0 | active | web | NOT_RUN | [卡片](features/FM-001-onboarding-workspace.md) |
-| FM-002 | 管理项目与应用并保持上下文和归档边界 | P0 | active | web, api | NOT_RUN | [卡片](features/FM-002-project-application-lifecycle.md) |
+| FM-002 | 管理项目与应用并保持上下文和归档边界 | P0 | active | web, api | INCONCLUSIVE（项目创建和重复编码已通过，整卡部分覆盖） | [卡片](features/FM-002-project-application-lifecycle.md) |
 | FM-003 | 登记构建并核对设备安装身份 | P0 | active | web, api, device | NOT_RUN | [卡片](features/FM-003-build-identity.md) |
 | FM-004 | 登记可信套件来源并固定代码与场景版本 | P0 | active | web, api | NOT_RUN | [卡片](features/FM-004-suite-source-versioning.md) |
 | FM-005 | 创建、修订并验证测试任务 | P0 | active | web, api | NOT_RUN | [卡片](features/FM-005-task-revisions.md) |
