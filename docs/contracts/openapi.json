@@ -1258,6 +1258,11 @@
             "in": "query",
             "name": "project_id",
             "required": false
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": false
           }
         ],
         "request": null,
@@ -1606,6 +1611,16 @@
           {
             "in": "query",
             "name": "state",
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "active_only",
             "required": false
           },
           {

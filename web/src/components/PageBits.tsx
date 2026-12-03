@@ -125,11 +125,16 @@ export function ApiPending({
 }
 
 /** 工具条 + 搜索框：300ms 防抖，避免每个击键都触发 URL 写入或服务端过滤请求 */
-export function Toolbar({ children, search, onSearch }: { children?: ReactNode; search?: string; onSearch?: (value: string) => void }) {
+export function Toolbar({ children, search, onSearch, searchLabel = '搜索' }: { children?: ReactNode; search?: string; onSearch?: (value: string) => void; searchLabel?: string }) {
   const [draft, setDraft] = useState(search ?? '')
   const timer = useRef<number | undefined>(undefined)
+  const latestSearch = useRef(onSearch)
+  latestSearch.current = onSearch
   // 外部值变化（清除筛选、URL 恢复）同步进输入框
-  useEffect(() => { setDraft(search ?? '') }, [search])
+  useEffect(() => {
+    window.clearTimeout(timer.current)
+    setDraft(search ?? '')
+  }, [search])
   useEffect(() => () => window.clearTimeout(timer.current), [])
   return (
     <div className="toolbar">
@@ -142,10 +147,16 @@ export function Toolbar({ children, search, onSearch }: { children?: ReactNode; 
               const value = event.target.value
               setDraft(value)
               window.clearTimeout(timer.current)
-              timer.current = window.setTimeout(() => onSearch(value), 300)
+              timer.current = window.setTimeout(() => latestSearch.current?.(value), 300)
             }}
-            placeholder="搜索"
-            aria-label="搜索"
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                window.clearTimeout(timer.current)
+                onSearch(draft)
+              }
+            }}
+            placeholder={searchLabel}
+            aria-label={searchLabel}
           />
         </label>
       ) : null}

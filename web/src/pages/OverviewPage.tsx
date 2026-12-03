@@ -30,10 +30,7 @@ import { displayStatus } from '../lib/display'
 import { pagePhase, type PagePhase } from '../lib/pageState'
 import { StatusBadge } from '../components/Badge'
 import { useTargetScope } from '../store/scope'
-import type { OverviewSummary, RunRecord, RunState } from '../types'
-
-/** 执行中的状态集合（与后端 run_running 的统计口径一致） */
-export const ACTIVE_STATES: RunState[] = ['queued', 'dispatching', 'running', 'finalizing']
+import type { OverviewSummary, RunRecord } from '../types'
 
 interface EmptyCopy {
   title: string
@@ -99,24 +96,47 @@ export function OverviewPage() {
   const navigate = useNavigate()
   const reportSearch = contextSearch(search)
   reportSearch.set('tab', 'reports')
+  reportSearch.set('outcome', 'attention')
+  const historySearch = contextSearch(search)
+  historySearch.set('tab', 'history')
+  const activeSearch = new URLSearchParams(historySearch)
+  activeSearch.set('active_only', 'true')
   const { targetScope, setTargetScope } = useTargetScope()
   const ctx = useEffectiveContext()
 
   const overviewQuery = useQuery({
-    queryKey: ['overview', targetScope, ctx.projectId],
-    queryFn: ({ signal }) => fetchOverview(targetScope === 'all' ? undefined : targetScope, signal, ctx.projectId),
+    queryKey: ['overview', targetScope, ctx.projectId, ctx.appId],
+    queryFn: ({ signal }) => fetchOverview(targetScope === 'all' ? undefined : targetScope, signal, ctx.projectId, ctx.appId),
+    enabled: !ctx.loading && !ctx.error,
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
     retry: false,
   })
 
   const runsQuery = useQuery({
-    queryKey: ['runs', 'overview', targetScope, ctx.projectId],
-    queryFn: ({ signal }) => fetchRuns(targetScope, 50, signal, { project_id: ctx.projectId }),
+    queryKey: ['runs', 'overview', targetScope, ctx.projectId, ctx.appId],
+    queryFn: ({ signal }) => fetchRuns(targetScope, 6, signal, { project_id: ctx.projectId, application_id: ctx.appId ?? undefined }),
+    enabled: !ctx.loading && !ctx.error,
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
+    retry: false,
+  })
+
+  const activeQuery = useQuery({
+    queryKey: ['runs', 'overview-active', targetScope, ctx.projectId, ctx.appId],
+    queryFn: ({ signal }) => fetchRuns(targetScope, 6, signal, {
+      project_id: ctx.projectId, application_id: ctx.appId ?? undefined, active_only: true,
+    }),
+    enabled: !ctx.loading && !ctx.error,
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
     retry: false,
   })
 
   const overview = overviewQuery.data
   const runs = runsQuery.data?.items ?? []
-  const activeRuns = runs.filter((run) => ACTIVE_STATES.includes(run.state))
+  const activeRuns = activeQuery.data?.items ?? []
+  const activePhase = pagePhase({ isLoading: activeQuery.isLoading, isError: activeQuery.isError, count: activeRuns.length })
   // 加载 ≠ 空：四个统计卡与两个面板共用同一套阶段判定
   const overviewPhase = pagePhase({
     isLoading: overviewQuery.isLoading,
@@ -130,12 +150,25 @@ export function OverviewPage() {
   })
 
   const overviewError = overviewQuery.isError ? describeError(overviewQuery.error) : null
+  const activeError = activeQuery.isError ? describeError(activeQuery.error) : null
   const runsError = runsQuery.isError ? describeError(runsQuery.error) : null
   const scopeLabel = SCOPE_OPTIONS.find((option) => option.value === targetScope)?.label ?? '全部目标端'
 
   function refresh() {
+    if (ctx.loading || ctx.error) return
     void overviewQuery.refetch()
     void runsQuery.refetch()
+    void activeQuery.refetch()
+  }
+
+  if (ctx.loading || ctx.error) {
+    return <>
+      <PageHeading title="工作台" description="统一管理 Web 与移动应用的测试、执行资源与结果证据。" />
+      <ContextBar scope={targetScope} onScopeChange={setTargetScope} />
+      {ctx.loading
+        ? <Empty loading title="正在确认项目与应用" description="确认当前范围后加载概览和运行记录。" />
+        : <Button onClick={ctx.refresh}>重新读取范围</Button>}
+    </>
   }
 
   return (
@@ -152,7 +185,7 @@ export function OverviewPage() {
       <ContextBar
         scope={targetScope}
         onScopeChange={setTargetScope}
-        extra={<span className="muted small">仅展示当前目标端的数据</span>}
+        extra={<span className="muted small">当前项目、应用和目标端 · 每 10 秒自动刷新</span>}
       />
 
       {/* 渐进式披露：目标端从三张大卡压缩为一行 chips，能力说明收进 chip 内 */}
@@ -206,18 +239,16 @@ export function OverviewPage() {
         <Panel>
           <PanelHead
             title="执行中的运行"
-            hint="进度来自 run_components 的真实完成比例，不是前端模拟"
+            hint="最多展示 6 条排队或执行中的记录"
             actions={
-              <Button size="small" onClick={refresh}>
-                刷新
-              </Button>
+              <Link className="link-btn" to={{ pathname: '/execution', search: activeSearch.toString() }}>查看全部 ›</Link>
             }
           />
-          {runsPhase === 'error' ? (
-            <Notice tone="red" title={'运行数据获取失败（' + runsError?.code + '）'}>
-              {runsError?.message}
+          {activePhase === 'error' ? (
+            <Notice tone="red" title={'运行数据获取失败（' + activeError?.code + '）'}>
+              {activeError?.message}
             </Notice>
-          ) : runsPhase === 'loading' ? (
+          ) : activePhase === 'loading' ? (
             <Empty loading title={activeRunsCopy('loading').title} description={activeRunsCopy('loading').description} />
           ) : activeRuns.length === 0 ? (
             <Empty
@@ -250,12 +281,13 @@ export function OverviewPage() {
         </Panel>
 
         <Panel>
-          <PanelHead title="最近运行" hint="按创建时间倒序，最多 50 条" />
+          <PanelHead title="最近运行" hint="按创建时间倒序，最多 6 条" actions={
+            <Link className="link-btn" to={{ pathname: '/execution', search: historySearch.toString() }}>全部运行历史 ›</Link>
+          } />
           {runsPhase === 'loading' ? (
             <Empty loading title={recentRunsCopy('loading').title} description={recentRunsCopy('loading').description} />
           ) : runsPhase === 'error' ? (
-            // 错误码由左侧「执行中的运行」面板的 Notice 统一展示，这里只说明该面板为什么空
-            <Empty title={recentRunsCopy('error').title} description={recentRunsCopy('error').description} />
+            <Notice tone="red" title={'最近运行获取失败（' + runsError?.code + '）'}>{runsError?.message}</Notice>
           ) : runs.length === 0 ? (
             <Empty
               icon="tasks"
@@ -263,13 +295,13 @@ export function OverviewPage() {
               description={recentRunsCopy('empty').description}
               actions={
                 <Button kind="primary" icon="plus" onClick={() => setWizardOpen(true)}>
-                  新建测试任务
+                  发起首次运行
                 </Button>
               }
             />
           ) : (
             <ul className="run-mini-list">
-              {runs.slice(0, 6).map((run: RunRecord) => (
+              {runs.map((run: RunRecord) => (
                 <li key={run.id}>
                   <div className="between">
                     <Button size="small" onClick={() => navigate(runLocation(search, run.id))}>{run.name}</Button>
@@ -294,7 +326,7 @@ export function OverviewPage() {
           <div className="muted small">
             目标端：Android / iOS / Web · 已接入：Android UI 自动化与性能采集
           </div>
-          <Link className="link-btn" to="/ui">进入 UI 自动化 ›</Link>
+          <Link className="link-btn" to={{ pathname: '/ui', search: contextSearch(search).toString() }}>进入 UI 自动化 ›</Link>
         </Panel>
         <Panel>
           <PanelHead title="性能测试" hint="门禁判定全部由后端完成" />
@@ -304,7 +336,7 @@ export function OverviewPage() {
           <div className="muted small">
             <Icon name="pulse" size={13} /> 指标：内存 / CPU / 帧率 / GPU
           </div>
-          <Link className="link-btn" to="/perf">进入性能测试 ›</Link>
+          <Link className="link-btn" to={{ pathname: '/perf', search: contextSearch(search).toString() }}>进入性能测试 ›</Link>
         </Panel>
       </div>
 

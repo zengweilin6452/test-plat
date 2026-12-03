@@ -22,8 +22,8 @@ import type {
 } from '../types'
 
 /** 工作台聚合：projectId 为空 = 显式「全部项目」跨项目汇总（工单 05） */
-export function fetchOverview(scope: string | undefined, signal?: AbortSignal, projectId?: string | null) {
-  return api.get<OverviewSummary>('/overview', { scope: scope || undefined, project_id: projectId || undefined }, signal)
+export function fetchOverview(scope: string | undefined, signal?: AbortSignal, projectId?: string | null, applicationId?: string | null) {
+  return api.get<OverviewSummary>('/overview', { scope: scope || undefined, project_id: projectId || undefined, application_id: applicationId || undefined }, signal)
 }
 
 export function fetchApplications(
@@ -131,7 +131,7 @@ export function fetchRuns(
   scope: TargetScope,
   limit = 100,
   signal?: AbortSignal,
-  extra?: { state?: string; application_id?: string; test_type?: string; q?: string; cursor?: string; project_id?: string | null },
+  extra?: { state?: string; outcome?: 'passed' | 'failed' | 'not_tested' | 'attention'; active_only?: boolean; application_id?: string; test_type?: string; q?: string; cursor?: string; project_id?: string | null },
 ) {
   return api.get<RunsResponse>('/runs', {
     scope: scope === 'all' ? undefined : scope,

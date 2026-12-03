@@ -15,9 +15,10 @@ router = APIRouter(tags=["overview"])
 async def get_overview(
     scope: str | None = None,
     project_id: str | None = None,
+    application_id: str | None = None,
     session: AsyncSession = Depends(get_session),
 ) -> OverviewOut:
-    """工作台聚合。scope（android/ios/web）与 project_id 同时约束统计与"需要关注"。
+    """工作台聚合。scope（android/ios/web）、project_id 与 application_id 同时约束运行统计与"需要关注"。
 
     project_id 缺省 = 跨项目汇总（显式「全部项目」）；传入时必须存在，
     不存在返回 404，而不是把空列表伪装成「这个项目没有数据」（工单 05）。
@@ -46,15 +47,31 @@ async def get_overview(
             raise HTTPException(status_code=404, detail="project not found")
         params["pid"] = project_id
 
-    # 所有统计共用同一范围谓词；project_id 为空时明确是跨项目汇总
+    if application_id:
+        application = (
+            await session.execute(
+                text("SELECT project_id::text FROM applications WHERE id::text = :aid"),
+                {"aid": application_id},
+            )
+        ).scalar_one_or_none()
+        if application is None:
+            raise HTTPException(status_code=404, detail="application not found")
+        if project_id and application != project_id:
+            raise HTTPException(status_code=422, detail="application does not belong to project")
+        params["aid"] = application_id
+
+    # 运行和应用遵循相同应用范围；资源仅属于项目，不按应用归属筛选。
+    # project_id 为空时明确是跨项目汇总
     run_project = "AND tr.project_id::text = :pid" if project_id else ""
     app_project = "AND project_id::text = :pid" if project_id else ""
     res_project = "AND project_id::text = :pid" if project_id else ""
     platform_clause = "AND platform = :scope" if scope else ""
     run_platform = "AND tr.platform = :scope" if scope else ""
+    run_app = "AND tr.application_id::text = :aid" if application_id else ""
+    app_filter = "AND id::text = :aid" if application_id else ""
 
     app_total = await scalar(
-        f"SELECT count(*) FROM applications WHERE platform = 'android' {app_project} {platform_clause}", params
+        f"SELECT count(*) FROM applications WHERE 1=1 {app_project} {platform_clause} {app_filter}", params
     )
     res_total = await scalar(
         f"SELECT count(*) FROM execution_resources WHERE 1=1 {res_project} {platform_clause}",
@@ -63,22 +80,22 @@ async def get_overview(
     res_ready = await scalar(
         f"SELECT count(*) FROM execution_resources WHERE status = 'ready' {res_project} {platform_clause}", params
     )
-    run_total = await scalar(f"SELECT count(*) FROM test_runs tr WHERE 1=1 {run_project} {run_platform}", params)
+    run_total = await scalar(f"SELECT count(*) FROM test_runs tr WHERE 1=1 {run_project} {run_platform} {run_app}", params)
     run_running = await scalar(
         "SELECT count(*) FROM test_runs tr WHERE tr.state IN"
-        f" ('queued','dispatching','running','finalizing') {run_project} {run_platform}",
+        f" ('queued','dispatching','running','finalizing') {run_project} {run_platform} {run_app}",
         params,
     )
     passed = await scalar(
-        f"SELECT count(*) FROM test_runs tr WHERE tr.outcome = 'passed' {run_project} {run_platform}",
+        f"SELECT count(*) FROM test_runs tr WHERE tr.outcome = 'passed' {run_project} {run_platform} {run_app}",
         params,
     )
     failed = await scalar(
-        f"SELECT count(*) FROM test_runs tr WHERE tr.outcome = 'failed' {run_project} {run_platform}",
+        f"SELECT count(*) FROM test_runs tr WHERE tr.outcome = 'failed' {run_project} {run_platform} {run_app}",
         params,
     )
     not_tested = await scalar(
-        f"SELECT count(*) FROM test_runs tr WHERE tr.outcome = 'not_tested' {run_project} {run_platform}",
+        f"SELECT count(*) FROM test_runs tr WHERE tr.outcome = 'not_tested' {run_project} {run_platform} {run_app}",
         params,
     )
 

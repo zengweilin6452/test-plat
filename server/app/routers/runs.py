@@ -109,6 +109,8 @@ _EVENT_PROGRESS_SQL = """
 async def list_runs(
     scope: Annotated[str | None, Query()] = None,
     state: Annotated[str | None, Query()] = None,
+    outcome: Annotated[str | None, Query()] = None,
+    active_only: Annotated[bool, Query()] = False,
     application_id: Annotated[str | None, Query()] = None,
     test_type: Annotated[str | None, Query()] = None,
     q: Annotated[str | None, Query()] = None,
@@ -135,6 +137,8 @@ async def list_runs(
         )
     if test_type and test_type not in ("ui", "performance", "joint"):
         raise validation_error(["test_type 只支持 ui / performance / joint"])
+    if outcome and outcome not in ("passed", "failed", "not_tested", "attention"):
+        raise validation_error(["outcome 只支持 passed / failed / not_tested / attention"])
     if application_id:
         try:
             uuid.UUID(str(application_id))
@@ -161,6 +165,11 @@ async def list_runs(
         "q": q,
         "project_id": project_id,
     }
+    # 缺省时保持旧游标签名，已有分页链接仍可继续使用。
+    if outcome:
+        filters["outcome"] = outcome
+    if active_only:
+        filters["active_only"] = True
     where: list[str] = []
     params: dict[str, object] = {"limit": limit}
 
@@ -170,6 +179,13 @@ async def list_runs(
     if state:
         where.append("n.state = :state")
         params["state"] = state
+    if active_only:
+        where.append("n.state IN ('queued', 'dispatching', 'running', 'finalizing')")
+    if outcome == "attention":
+        where.append("n.outcome IN ('failed', 'not_tested')")
+    elif outcome:
+        where.append("n.outcome = :outcome")
+        params["outcome"] = outcome
     if application_id:
         where.append("n.application_id = CAST(:aid AS uuid)")
         params["aid"] = str(application_id)
@@ -185,7 +201,8 @@ async def list_runs(
         if q:
             params["q"] = q
             where.append(
-                "(position(lower(:q) IN lower('RUN-' || lpad(n.display_no::text, 4, '0'))) > 0"
+                "(position(lower(:q) IN lower('RUN-' || lpad(n.display_no::text,"
+                " GREATEST(4, length(n.display_no::text)), '0'))) > 0"
                 " OR position(lower(:q) IN lower(COALESCE(t.name, ''))) > 0"
                 " OR position(lower(:q) IN lower(a.name)) > 0)"
             )

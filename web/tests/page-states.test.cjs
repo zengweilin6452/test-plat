@@ -294,6 +294,7 @@ function renderPageFixture(fixture, phase) {
     refresh: () => undefined,
     setProject: () => undefined,
     setApplication: () => undefined,
+    ...fixture.context,
   })
   try {
     const page = React.createElement(fixture.Page, fixture.props)
@@ -337,8 +338,9 @@ const pageFixtures = [
     Page: OverviewPage,
     path: '/overview',
     queries: [
-      { key: ['overview', 'android', PAGE_PROJECT], data: OVERVIEW_EMPTY },
-      { key: ['runs', 'overview', 'android', PAGE_PROJECT], data: EMPTY_LIST, target: true, errorCode: 'SSR_OVERVIEW_ERROR' },
+      { key: ['overview', 'android', PAGE_PROJECT, PAGE_APP], data: OVERVIEW_EMPTY },
+      { key: ['runs', 'overview', 'android', PAGE_PROJECT, PAGE_APP], data: EMPTY_LIST, target: true, errorCode: 'SSR_OVERVIEW_ERROR' },
+      { key: ['runs', 'overview-active', 'android', PAGE_PROJECT, PAGE_APP], data: EMPTY_LIST, target: true, errorCode: 'SSR_OVERVIEW_ERROR' },
     ],
   },
   {
@@ -394,7 +396,7 @@ const pageFixtures = [
     Page: ReportsPage,
     path: '/reports',
     queries: [
-      { key: ['runs', 'reports', 'android', '', '', null, PAGE_PROJECT, PAGE_APP], data: EMPTY_LIST, target: true, errorCode: 'SSR_REPORTS_ERROR' },
+      { key: ['runs', 'reports', 'android', '', '', '', null, PAGE_PROJECT, PAGE_APP], data: EMPTY_LIST, target: true, errorCode: 'SSR_REPORTS_ERROR' },
     ],
   },
   {
@@ -470,4 +472,42 @@ test('执行中心运行历史先判加载再判空，不允许「加载即空�
   const history = fs.readFileSync(path.join(SRC, 'pages', 'ExecutionPage.tsx'), 'utf8')
   assert.match(history, /runs\.isLoading \? <Empty loading/, '运行历史缺少加载态分支')
   assert.match(history, /runs\.isSuccess && !rows\.length/, '运行历史的空态必须以请求成功为前提')
+})
+
+
+test('工作台分别展示较早活动运行与最近六条记录，并保留范围入口', () => {
+  const recent = Array.from({ length: 6 }, (_, index) => ({
+    id: `recent-${index}`, name: `新完成运行${index}`, display_id: `RUN-${index}`,
+    state: 'completed', outcome: 'passed', platform: 'android', test_type: 'ui',
+    created_at: '2026-12-01T00:00:00Z', progress: 100,
+  }))
+  const active = { ...recent[0], id: 'old-active', name: '较早仍在执行', state: 'running', outcome: null, progress: 25 }
+  const html = renderPageFixture({
+    Page: OverviewPage,
+    path: '/overview',
+    queries: [
+      { key: ['overview', 'android', PAGE_PROJECT, PAGE_APP], data: { ...OVERVIEW_EMPTY, run_total: 57, run_running: 1 } },
+      { key: ['runs', 'overview', 'android', PAGE_PROJECT, PAGE_APP], data: { items: recent, total: 57 } },
+      { key: ['runs', 'overview-active', 'android', PAGE_PROJECT, PAGE_APP], data: { items: [active], total: 1 } },
+    ],
+  }, 'success')
+  assert.match(panelByTitle(html, '执行中的运行'), /较早仍在执行/)
+  assert.doesNotMatch(panelByTitle(html, '最近运行'), /较早仍在执行/)
+  assert.match(panelByTitle(html, '最近运行'), /最多 6 条/)
+  assert.match(html, /active_only=true/)
+  assert.match(html, /outcome=attention/)
+  assert.match(html, /每 10 秒/)
+})
+
+
+test('工作台确认上下文时显示加载，错误时不展示空运行或旧统计', () => {
+  const fixture = pageFixtures.find((entry) => entry.name === 'OverviewPage')
+  const loading = renderPageFixture({ ...fixture, context: { loading: true } }, 'success')
+  assert.match(loading, /正在确认项目与应用/)
+  assert.match(loading, /data-state="loading"/)
+  assert.doesNotMatch(loading, /当前没有执行中的运行|还没有运行记录|class="stats"/)
+  const error = renderPageFixture({ ...fixture, context: { loading: false, error: '范围读取失败' } }, 'success')
+  assert.match(error, /当前上下文无效|范围读取失败/)
+  assert.match(error, /重新读取范围/)
+  assert.doesNotMatch(error, /当前没有执行中的运行|还没有运行记录|class="stats"|刷新概览/)
 })

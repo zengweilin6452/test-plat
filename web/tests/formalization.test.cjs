@@ -72,7 +72,7 @@ test('统一上下文：URL 优先、显式全部、仅应用解析项目、冲�
 test('全站范围参数与查询缓存键跟随当前项目', () => {
   assert.match(read(path.join('api', 'endpoints.ts')), /project_id: projectId \|\| undefined/)
   assert.match(read(path.join('pages', 'OverviewPage.tsx')), /fetchOverview\(.*ctx\.projectId/)
-  assert.match(read(path.join('pages', 'OverviewPage.tsx')), /\['overview', targetScope, ctx\.projectId\]/)
+  assert.match(read(path.join('pages', 'OverviewPage.tsx')), /\['overview', targetScope, ctx\.projectId, ctx\.appId\]/)
   assert.match(read(path.join('pages', 'TasksPage.tsx')), /ctx\.projectId/)
   assert.match(read(path.join('pages', 'ReportsPage.tsx')), /project_id: ctx\.projectId/)
   assert.match(read(path.join('pages', 'DevicesPage.tsx')), /useEffectiveContext/)

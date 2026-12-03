@@ -112,7 +112,7 @@ function run(appId, name) {
   }
 }
 
-async function renderScopedPage(Page, appId, seed, inspect) {
+async function renderScopedPage(Page, appId, seed, inspect, filterSearch = '') {
   const contextModule = require('../src/store/effectiveContext.tsx')
   const original = contextModule.useEffectiveContext
   contextModule.useEffectiveContext = () => context(appId)
@@ -126,7 +126,7 @@ async function renderScopedPage(Page, appId, seed, inspect) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   seed(client)
   try {
-    const search = `?project=${PROJECT}${appId ? `&app=${appId}` : ''}&scope=android`
+    const search = `?project=${PROJECT}${appId ? `&app=${appId}` : ''}&scope=android${filterSearch}`
     const html = renderToStaticMarkup(React.createElement(QueryClientProvider, { client },
       React.createElement(MemoryRouter, { initialEntries: [`/execution${search}`] },
         React.createElement(Page))))
@@ -195,9 +195,9 @@ test('报告请求携带应用范围，应用切换使用独立缓存，清除�
   const originalFetchRuns = endpoints.fetchRuns
   const items = [run(APP_A, 'A'), run(APP_B, 'B')]
   const seed = (client) => {
-    client.setQueryData(['runs', 'reports', 'android', '', '', null, PROJECT], { items })
+    client.setQueryData(['runs', 'reports', 'android', '', '', '', null, PROJECT], { items })
     for (const appId of [APP_A, APP_B, null]) {
-      client.setQueryData(['runs', 'reports', 'android', '', '', null, PROJECT, appId], {
+      client.setQueryData(['runs', 'reports', 'android', '', '', '', null, PROJECT, appId], {
         items: appId ? items.filter((item) => item.application.id === appId) : items,
       })
     }
@@ -218,6 +218,32 @@ test('报告请求携带应用范围，应用切换使用独立缓存，清除�
       assert.equal(requested[3].project_id, PROJECT)
       assert.equal(requested[3].state, 'completed')
     }
+  } finally {
+    endpoints.fetchRuns = originalFetchRuns
+  }
+})
+
+test('报告从 URL 恢复搜索、模块和结论并请求同一过滤集合', async () => {
+  const { ReportsPage } = require('../src/pages/ReportsPage.tsx')
+  const endpoints = require('../src/api/endpoints.ts')
+  const originalFetchRuns = endpoints.fetchRuns
+  let requested
+  endpoints.fetchRuns = async (...args) => { requested = args; return { items: [] } }
+  try {
+    const html = await renderScopedPage(ReportsPage, APP_A, (client) => {
+      client.setQueryData(['runs', 'reports', 'android', '关键字', 'performance', 'attention', null, PROJECT, APP_A], { items: [] })
+    }, async (client) => {
+      const query = client.getQueryCache().getAll().find((entry) => entry.queryKey[1] === 'reports')
+      await query.options.queryFn({ signal: new AbortController().signal })
+    }, '&q=%E5%85%B3%E9%94%AE%E5%AD%97&test_type=performance&outcome=attention')
+    assert.equal(requested[3].q, '关键字')
+    assert.equal(requested[3].test_type, 'performance')
+    assert.equal(requested[3].outcome, 'attention')
+    assert.equal(requested[3].state, 'completed')
+    assert.match(html, /value="关键字"/)
+    assert.match(html, /value="attention" selected=""/)
+    assert.match(html, /value="performance" selected=""/)
+    assert.match(html, /清除筛选/)
   } finally {
     endpoints.fetchRuns = originalFetchRuns
   }

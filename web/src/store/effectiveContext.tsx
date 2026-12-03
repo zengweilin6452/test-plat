@@ -12,7 +12,7 @@
  * 缓存只保存选择，不充当业务数据来源：所有对象都从 GET /applications/{id}
  * 或项目/应用列表的服务端响应校验。
  */
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { fetchApplication, fetchApplications, fetchProjects } from '../api/endpoints'
 import type { ApplicationRecord, ProjectRecord } from '../types'
@@ -97,6 +97,9 @@ export function EffectiveContextProvider({ children }: { children: ReactNode }) 
   const [errorDetail, setErrorDetail] = useState<EffectiveContext['errorDetail']>(null)
   const [refreshToken, setRefreshToken] = useState(0)
 
+  // 补全仅含 app 的链接时，保留读取期间用户刚输入的筛选条件。
+  const latestSearch = useRef(location.search)
+  latestSearch.current = location.search
   const params = useMemo(() => new URLSearchParams(location.search), [location.search])
   const urlProject = params.get(PROJECT_QUERY_KEY)
   const urlApp = params.get(APP_QUERY_KEY)
@@ -142,6 +145,7 @@ export function EffectiveContextProvider({ children }: { children: ReactNode }) 
           } catch {
             resolvedApp = appList.items.find((item) => item.id === requestedApp) ?? null
           }
+          if (cancelled) return
           if (!resolvedApp) {
             setError('链接中的应用不存在或读取失败；请从项目与应用页重新选择。')
             setErrorDetail({ code: 'APPLICATION_NOT_FOUND', requestId: null })
@@ -169,7 +173,7 @@ export function EffectiveContextProvider({ children }: { children: ReactNode }) 
         writeStorage(APP_STORAGE_KEY, resolvedApp?.id ?? null)
         // 仅 app 参数时把解析出的项目写回 URL，刷新与跨页一致
         if (!explicitAll && !requestedProject && resolvedApp) {
-          const next = new URLSearchParams(location.search)
+          const next = new URLSearchParams(latestSearch.current)
           next.set(PROJECT_QUERY_KEY, resolvedApp.project_id)
           navigate({ pathname: location.pathname, search: '?' + next.toString(), hash: location.hash }, { replace: true })
         }
@@ -190,7 +194,6 @@ export function EffectiveContextProvider({ children }: { children: ReactNode }) 
     invalidProject,
     location.hash,
     location.pathname,
-    location.search,
     navigate,
     refreshToken,
     requestedApp,

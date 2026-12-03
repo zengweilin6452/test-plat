@@ -66,7 +66,7 @@ export function reportsEmptyCopy(phase: PagePhase, filtered: boolean): { title: 
   if (filtered) {
     return {
       title: '没有匹配筛选条件的已完成运行',
-      description: '清除搜索关键词或把模块切回「全部模块」再看；筛选不影响历史报告留存。',
+      description: '清除搜索关键词、模块或结论筛选后再看；筛选不影响历史报告留存。',
     }
   }
   return {
@@ -82,6 +82,15 @@ export function ReportsPage() {
 }
 
 function ScopedReportsPage() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const params = new URLSearchParams(location.search)
+  const keyword = params.get('q') ?? ''
+  const rawModule = params.get('test_type') ?? ''
+  const module = ['ui', 'performance', 'joint'].includes(rawModule) ? rawModule : ''
+  const rawOutcome = params.get('outcome') ?? ''
+  const outcome = ['passed', 'failed', 'not_tested', 'attention'].includes(rawOutcome)
+    ? rawOutcome as RunOutcome | 'attention' : ''
   const { targetScope, setTargetScope } = useTargetScope()
   const ctx = useEffectiveContext()
   const [activeRun, setActiveRun] = useState<RunRecord | null>(null)
@@ -89,18 +98,31 @@ function ScopedReportsPage() {
   const [viewingRun, setViewingRun] = useState<RunRecord | null>(null)
   // 服务端过滤 + 游标分页（工单 10）：q / module / 页栈变化都重新拉取；
   // 过滤条件变化时页栈清零，旧游标带新过滤条件会被服务端 422 拒掉。
-  const [keyword, setKeyword] = useState('')
-  const [module, setModule] = useState<'' | 'ui' | 'performance' | 'joint'>('')
-  const [pages, setPages] = useState<(string | null)[]>([])
+  const filterKey = JSON.stringify([keyword, module, outcome])
+  const [pageStack, setPageStack] = useState<{ key: string; pages: (string | null)[] }>({ key: filterKey, pages: [] })
+  const pages = pageStack.key === filterKey ? pageStack.pages : []
+  const setPages = (update: (string | null)[] | ((stack: (string | null)[]) => (string | null)[])) => {
+    setPageStack({ key: filterKey, pages: typeof update === 'function' ? update(pages) : update })
+  }
+  const changeFilters = (changes: Record<string, string>) => {
+    const next = new URLSearchParams(location.search)
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
+    setPages([])
+    navigate({ search: next.toString() }, { replace: true })
+  }
   const cursor = pages.length > 0 ? pages[pages.length - 1] : null
 
   const runsQuery = useQuery({
-    queryKey: ['runs', 'reports', targetScope, keyword, module, cursor, ctx.projectId, ctx.appId],
+    queryKey: ['runs', 'reports', targetScope, keyword, module, outcome, cursor, ctx.projectId, ctx.appId],
     queryFn: ({ signal }) =>
       fetchRuns(targetScope, 50, signal, {
         state: 'completed',
         q: keyword.trim() || undefined,
         test_type: module || undefined,
+        outcome: outcome || undefined,
         cursor: cursor ?? undefined,
         project_id: ctx.projectId,
         application_id: ctx.appId ?? undefined,
@@ -112,7 +134,7 @@ function ScopedReportsPage() {
   // 只有完成的运行才有报告：completed 过滤在服务端完成，前端不再从
   // 全量列表里筛 —— 第 201 份之后的报告也能靠游标翻到（AC-REP-01）。
   const completed = runsQuery.data?.items ?? []
-  const filtered = Boolean(keyword.trim() || module)
+  const filtered = Boolean(keyword.trim() || module || outcome)
   const listPhase = pagePhase({
     isLoading: runsQuery.isLoading,
     isError: runsQuery.isError,
@@ -122,8 +144,6 @@ function ScopedReportsPage() {
   const nextCursor = runsQuery.data?.next_cursor ?? null
   const pageNo = pages.length + 1
 
-  const location = useLocation()
-  const navigate = useNavigate()
   const deepLinkRunId = new URLSearchParams(location.search).get('run')
   const linkedRun = useQuery({
     queryKey: ['run-detail', deepLinkRunId],
@@ -154,18 +174,13 @@ function ScopedReportsPage() {
 
       <div className="mb">
         <Toolbar
+          searchLabel="搜索编号、任务或应用"
           search={keyword}
-          onSearch={(value) => {
-            setKeyword(value)
-            setPages([])
-          }}
+          onSearch={(value) => changeFilters({ q: value })}
         >
           <select
             value={module}
-            onChange={(event) => {
-              setModule(event.target.value as '' | 'ui' | 'performance' | 'joint')
-              setPages([])
-            }}
+            onChange={(event) => changeFilters({ test_type: event.target.value })}
             aria-label="按模块筛选"
           >
             <option value="">全部模块</option>
@@ -173,6 +188,14 @@ function ScopedReportsPage() {
             <option value="performance">性能</option>
             <option value="joint">联动</option>
           </select>
+          <select value={outcome} onChange={(event) => changeFilters({ outcome: event.target.value })} aria-label="按结论筛选">
+            <option value="">全部结论</option>
+            <option value="attention">需要关注</option>
+            <option value="failed">未通过</option>
+            <option value="not_tested">未判定</option>
+            <option value="passed">已通过</option>
+          </select>
+          {filtered ? <Button onClick={() => changeFilters({ q: '', test_type: '', outcome: '' })}>清除筛选</Button> : null}
           <span className="muted small">重跑创建新记录，不覆盖历史证据</span>
         </Toolbar>
       </div>
@@ -181,6 +204,7 @@ function ScopedReportsPage() {
         <div className="mb">
           <Notice tone="red" title={'报告清单获取失败（' + error.code + '）'}>
             {error.message}
+            <div className="mt"><Button disabled={runsQuery.isFetching} onClick={() => void runsQuery.refetch()}>重试</Button></div>
           </Notice>
         </div>
       ) : null}
@@ -206,11 +230,7 @@ function ScopedReportsPage() {
               <button
                 className="btn"
                 type="button"
-                onClick={() => {
-                  setKeyword('')
-                  setModule('')
-                  setPages([])
-                }}
+                onClick={() => changeFilters({ q: '', test_type: '', outcome: '' })}
               >
                 清除搜索与筛选
               </button>

@@ -30,15 +30,14 @@ export function QuickRun({ onClose, initialType = 'ui', initialSuite }: QuickRun
   const formId = useId()
   const [module, setModule] = useState(initialType)
   const [selectedApplicationId, setApplicationId] = useState<string | null>(initialSuite?.applicationId ?? null)
-  const [suiteId, setSuiteId] = useState(initialSuite?.id ?? '')
+  const [suiteId, setSuiteId] = useState<string | null>(initialSuite?.id ?? null)
   const [versionId, setVersionId] = useState(initialSuite?.versionId ?? '')
   const [buildId, setBuildId] = useState('')
-  const [resourceId, setResourceId] = useState('')
+  const [resourceId, setResourceId] = useState<string | null>(null)
   const [save, setSave] = useState(false)
   const [name, setName] = useState('')
   const [duration, setDuration] = useState(INITIAL_FORM.duration)
   const [items, setItems] = useState(INITIAL_FORM.perfItems)
-  const [errors, setErrors] = useState<string[]>([])
   const attempt = useRef<{ input: string; key: string } | null>(null)
   const applications = useQuery({
     queryKey: ['applications', 'wizard', ctx.projectId],
@@ -49,7 +48,7 @@ export function QuickRun({ onClose, initialType = 'ui', initialSuite }: QuickRun
   const applicationId = selectedApplicationId ?? (scopeAllowsAndroid && ctx.application?.platform === 'android' ? ctx.application.id : '')
   const canAutoSelect = !hasNonAndroidContext && (!ctx.appId || ctx.application !== null)
   const application = androidApps.find(app => app.id === applicationId)
-    ?? (applicationId === '' && canAutoSelect && androidApps.length === 1 ? androidApps[0] : undefined)
+    ?? (selectedApplicationId === null && applicationId === '' && canAutoSelect && androidApps.length === 1 ? androidApps[0] : undefined)
   const projectId = application?.project_id
   const builds = useQuery({
     queryKey: ['builds', 'wizard', application?.id],
@@ -65,6 +64,7 @@ export function QuickRun({ onClose, initialType = 'ui', initialSuite }: QuickRun
   })
   const suiteOptions = (suites.data?.items ?? []).filter(suite => suite.application.id === application?.id)
   const suite = suiteOptions.find(item => item.id === suiteId)
+    ?? (suiteId === null && suiteOptions.length === 1 ? suiteOptions[0] : undefined)
   const versions = useQuery({
     queryKey: ['suite-versions', 'wizard', suite?.id],
     queryFn: ({ signal }) => fetchSuiteVersions(suite!.id, signal),
@@ -72,8 +72,11 @@ export function QuickRun({ onClose, initialType = 'ui', initialSuite }: QuickRun
     retry: false,
   })
   const versionOptions = versions.data?.items ?? []
+  const defaultVersion = module === 'ui'
+    ? versionOptions.find(item => item.has_code_copy !== false) ?? versionOptions[0]
+    : versionOptions[0]
   const version = versionOptions.find(item => item.id === versionId)
-    ?? (versionId === '' ? versionOptions[0] : undefined)
+    ?? (versionId === '' ? defaultVersion : undefined)
   const buildOptions = builds.data?.items ?? []
   const build = buildOptions.find(item => item.id === buildId)
     ?? (buildId === '' ? buildOptions[0] : undefined)
@@ -83,8 +86,10 @@ export function QuickRun({ onClose, initialType = 'ui', initialSuite }: QuickRun
     enabled: Boolean(application),
     retry: false,
   })
-  const deviceOptions = devices.data?.items ?? []
+  const deviceOptions = (devices.data?.items ?? []).filter(item => item.platform === 'android')
+  const idleDevices = deviceOptions.filter(item => item.status === 'ready' && !item.busy)
   const device = deviceOptions.find(item => item.id === resourceId)
+    ?? (resourceId === null && idleDevices.length === 1 ? idleDevices[0] : undefined)
   const scenario = module === 'perf' && version ? scenarioOfVersion(version) : null
   const lockedScenario = scenario !== null && scenario.duration_s !== null && scenario.items.length > 0
   const submit = useMutation({
@@ -99,22 +104,26 @@ export function QuickRun({ onClose, initialType = 'ui', initialSuite }: QuickRun
       navigate(runLocation(params.toString(), run.id))
     },
   })
-  const requestError = [applications, suites, versions, builds, devices].find(query => query.isError)?.error
-  const loading = [applications, suites, versions, builds, devices].some(query => query.isFetching && !query.data)
+  const optionQueries = [applications, ...(application ? [suites, builds, devices] : []), ...(suite ? [versions] : [])]
+  const requestError = optionQueries.find(query => query.isError)?.error
+  const loading = optionQueries.some(query => query.isFetching && !query.data)
+  const form = {
+    ...INITIAL_FORM, module, name: save ? name : suite?.name.slice(0, 60) || '单次执行',
+    applicationId: application?.id ?? '', identifier: application?.identifier ?? '',
+    suiteId: suite?.id ?? '', suiteVersionId: version?.id ?? '', buildId: build?.id ?? '',
+    resourceId: device?.status === 'ready' ? device.id : '',
+    duration: scenario?.duration_s == null ? duration : String(scenario.duration_s),
+    perfItems: scenario?.items.length ? scenario.items : items,
+  }
+  const problems = { ...validateStep1(form), ...validateStep2(form) }
+  if (!suite) problems.suiteId = module === 'perf' ? '请选择性能场景。' : '请选择测试套件。'
+  if (module === 'ui' && version?.has_code_copy === false) {
+    problems.suiteVersionId = '该套件版本没有固定代码副本，请在 UI 自动化中重新发现并创建新版本。'
+  }
+  const errors = Object.values(problems)
 
   function run() {
-    if (submit.isPending || loading || requestError) return
-    const form = {
-      ...INITIAL_FORM, module, name: save ? name : suite?.name.slice(0, 60) || '单次执行',
-      applicationId: application?.id ?? '', identifier: application?.identifier ?? '',
-      suiteId: suite?.id ?? '', suiteVersionId: version?.id ?? '', buildId: build?.id ?? '',
-      resourceId: device?.status === 'ready' ? device.id : '',
-      duration: scenario?.duration_s == null ? duration : String(scenario.duration_s),
-      perfItems: scenario?.items.length ? scenario.items : items,
-    }
-    const problems = { ...validateStep1(form), ...validateStep2(form) }
-    setErrors(Object.values(problems))
-    if (Object.keys(problems).length > 0) return
+    if (submit.isPending || loading || requestError || errors.length > 0) return
     const task = buildCreateTaskRequest(form)
     if (lockedScenario) delete task.config.perf
     const testType = module === 'perf' ? 'performance' as const : 'ui' as const
@@ -128,7 +137,7 @@ export function QuickRun({ onClose, initialType = 'ui', initialSuite }: QuickRun
     <Dialog open onClose={() => { if (!submit.isPending) onClose() }} title="运行测试"
       footer={<>
         <Button onClick={onClose} disabled={submit.isPending}>取消</Button>
-        <Button kind="primary" icon="play" type="submit" form={formId} disabled={submit.isPending || loading || Boolean(requestError)}>
+        <Button kind="primary" icon="play" type="submit" form={formId} disabled={submit.isPending || loading || Boolean(requestError) || errors.length > 0}>
           {submit.isPending ? '正在检查并提交…' : '运行测试'}
         </Button>
       </>}
@@ -137,12 +146,12 @@ export function QuickRun({ onClose, initialType = 'ui', initialSuite }: QuickRun
         <fieldset className="form-grid" disabled={submit.isPending} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           <div className="form-grid two">
             <label className="field"><span className="field-label">执行类型</span>
-              <select value={module} onChange={event => { setModule(event.target.value as 'ui' | 'perf'); setSuiteId(''); setVersionId('') }}>
+              <select value={module} onChange={event => { setModule(event.target.value as 'ui' | 'perf'); setSuiteId(null); setVersionId('') }}>
                 <option value="ui">UI 自动化</option><option value="perf">性能测试</option>
               </select>
             </label>
             <label className="field"><span className="field-label">被测应用</span>
-              <select value={application?.id ?? ''} onChange={event => { setApplicationId(event.target.value); setSuiteId(''); setVersionId(''); setBuildId(''); setResourceId('') }}>
+              <select value={application?.id ?? ''} onChange={event => { setApplicationId(event.target.value); setSuiteId(null); setVersionId(''); setBuildId(''); setResourceId(null) }}>
                 <option value="">请选择应用</option>
                 {androidApps.map(app => <option key={app.id} value={app.id}>{app.name} · {app.identifier}</option>)}
               </select>
@@ -166,7 +175,7 @@ export function QuickRun({ onClose, initialType = 'ui', initialSuite }: QuickRun
               </select>
             </label>
             <label className="field"><span className="field-label">执行设备</span>
-              <select value={resourceId} disabled={!application} onChange={event => setResourceId(event.target.value)}>
+              <select value={device?.id ?? ''} disabled={!application} onChange={event => setResourceId(event.target.value)}>
                 <option value="">请选择设备</option>
                 {deviceOptions.map(item => <option key={item.id} value={item.id} disabled={item.status !== 'ready'}>
                   {item.name} · {item.status === 'ready' ? (item.busy ? '占用中，可排队' : '可用') : ({ offline: '离线', unauthorized: '未授权', draining: '维护中' }[item.status] ?? item.status)}
@@ -185,7 +194,7 @@ export function QuickRun({ onClose, initialType = 'ui', initialSuite }: QuickRun
             </Notice>
           ) : null}
           {application ? (
-            <details>
+            <details open={Boolean(problems.buildId || problems.suiteVersionId)}>
               <summary>指定构建或套件版本</summary>
               <div className="form-grid two">
               <label className="field"><span className="field-label">构建</span>
@@ -204,7 +213,7 @@ export function QuickRun({ onClose, initialType = 'ui', initialSuite }: QuickRun
             </details>
           ) : null}
           {application && builds.isSuccess && !buildOptions.length ? (
-            <BuildRegistration key={application.id} applicationId={application.id} buildId="" resourceId={resourceId} onRegistered={setBuildId} />
+            <BuildRegistration key={application.id} applicationId={application.id} buildId="" resourceId={device?.id ?? ''} onRegistered={setBuildId} />
           ) : null}
           {application && module === 'perf' && suites.isSuccess ? <details open={suiteOptions.length === 0}>
             <summary>登记性能场景</summary>
@@ -232,8 +241,13 @@ export function QuickRun({ onClose, initialType = 'ui', initialSuite }: QuickRun
           {save ? <label className="field"><span className="field-label">配置名称</span>
             <input value={name} maxLength={60} onChange={event => setName(event.target.value)} />
           </label> : null}
-          {errors.length ? <Notice tone="red" title="请补全运行输入"><ul>{errors.map(message => <li key={message}>{message}</li>)}</ul></Notice> : null}
-          {requestError ? <ExecutionError error={requestError} title="读取运行选项失败" /> : null}
+          {!loading && !requestError && errors.length ? <Notice tone="red" title="请补全运行输入"><ul>{errors.map(message => <li key={message}>{message}</li>)}</ul></Notice> : null}
+          {requestError ? <>
+            <ExecutionError error={requestError} title="读取运行选项失败" />
+            <Button disabled={optionQueries.some(query => query.isFetching)} onClick={() => {
+              for (const query of optionQueries) if (query.isError) void query.refetch()
+            }}>重新读取运行选项</Button>
+          </> : null}
           {submit.isError ? <ExecutionError error={submit.error} /> : null}
         </fieldset>
       </form>
