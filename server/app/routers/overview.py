@@ -80,7 +80,10 @@ async def get_overview(
     res_ready = await scalar(
         f"SELECT count(*) FROM execution_resources WHERE status = 'ready' {res_project} {platform_clause}", params
     )
-    run_total = await scalar(f"SELECT count(*) FROM test_runs tr WHERE 1=1 {run_project} {run_platform} {run_app}", params)
+    run_total = await scalar(
+        f"SELECT count(*) FROM test_runs tr WHERE 1=1 {run_project} {run_platform} {run_app}",
+        params,
+    )
     run_running = await scalar(
         "SELECT count(*) FROM test_runs tr WHERE tr.state IN"
         f" ('queued','dispatching','running','finalizing') {run_project} {run_platform} {run_app}",
